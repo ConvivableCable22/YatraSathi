@@ -86,6 +86,15 @@
   }
 
   // Development-only API origin when UI runs on Live Server (port 5500); empty string (same-origin) in production & Wrangler
+  function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    return fetch(url, Object.assign({}, options, controller ? { signal: controller.signal } : {}))
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+  }
+
   function getApiBase() {
     const host = window.location.hostname;
     if ((host === '127.0.0.1' || host === 'localhost') && window.location.port === '5500') {
@@ -315,20 +324,22 @@
         }
 
         // Better Auth (Cloudflare Workers + D1)
+        if (authForm.dataset.submitting === '1') return;
+        authForm.dataset.submitting = '1';
         try {
           authSubmitBtn.disabled = true;
-          authSubmitBtn.textContent = 'Authenticating...';
+          authSubmitBtn.textContent = isSignUp ? 'Creating Account...' : 'Signing In...';
           const endpoint = getApiBase() + (isSignUp ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email');
           const payload = isSignUp
             ? { name: displayName, email: email, password: password }
             : { email: email, password: password };
 
-          const resp = await fetch(endpoint, {
+          const resp = await fetchWithTimeout(endpoint, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
             body: JSON.stringify(payload)
-          });
+          }, 12000);
           const contentType = resp.headers.get('content-type') || '';
           const data = contentType.includes('application/json') ? await resp.json().catch(() => ({})) : {};
           if (!resp.ok) {
@@ -338,20 +349,21 @@
             throw new Error(data.message || data.error || 'Authentication failed. Please verify your details.');
           }
 
-          showToast(isSignUp ? `Account created for ${email}! Entering workspace...` : `Signed in as ${email}! Entering workspace...`);
-          closeModal();
-          setTimeout(function () {
-            window.location.href = 'app.html';
-          }, 500);
+          authSubmitBtn.textContent = 'Entering Workspace...';
+          window.location.href = 'app.html';
         } catch (err) {
+          delete authForm.dataset.submitting;
           authSubmitBtn.disabled = false;
           authSubmitBtn.textContent = isSignUp ? 'Create Free Account' : 'Sign In to Workspace';
+          const errMsg = err?.name === 'AbortError'
+            ? 'Authentication request timed out. Please try again.'
+            : (err.message || 'Unable to authenticate. Ensure the Cloudflare Worker backend is running.');
           const formErr = document.getElementById('auth-form-error');
           if (formErr) {
-            formErr.textContent = err.message || 'Unable to authenticate. Ensure the Cloudflare Worker backend is running.';
+            formErr.textContent = errMsg;
             formErr.hidden = false;
           }
-          showToast(`Authentication Error: ${err.message}`);
+          showToast(`Authentication Error: ${errMsg}`);
         }
       });
     }
@@ -448,6 +460,8 @@
         errMsg = 'An account with this email already exists and is unverified. Google cannot be linked until that email is verified (email verification is currently unavailable because no email sender is configured). Please sign in with your email and password, or use a different Google account.';
       } else if (authErrorFromUrl === 'otp_email_unavailable') {
         errMsg = 'Google sign-in requires an email verification code, but no email sender is configured on the server (missing CF_EMAIL_FROM + EMAIL binding or Gmail OAuth sender). No session was created.';
+      } else if (authErrorFromUrl === 'otp_email_timeout') {
+        errMsg = 'Google sign-in verification email delivery timed out. Please try clicking Continue with Google again.';
       } else if (authErrorFromUrl === 'email_not_verified') {
         errMsg = 'Your Google account email must be verified before signing in to YatraSathi.';
       }
@@ -470,7 +484,7 @@
       modalTitle.textContent = 'Enter Verification Code';
       modalDesc.textContent = 'We sent a 6-digit one-time code to your Google email. It expires in 5 minutes.';
 
-      fetch(getApiBase() + '/api/auth/google-otp/status', { credentials: 'include' })
+      fetchWithTimeout(getApiBase() + '/api/auth/google-otp/status', { credentials: 'include' }, 8000)
         .then(r => (r.ok ? r.json() : null))
         .then(data => {
           if (data && data.pending) {
@@ -484,6 +498,7 @@
 
       googleOtpForm.addEventListener('submit', async function (e) {
         e.preventDefault();
+        if (googleOtpForm.dataset.verifying === '1') return;
         const code = googleOtpCodeInput ? googleOtpCodeInput.value.replace(/\s+/g, '') : '';
         if (!/^\d{6}$/.test(code)) {
           if (googleOtpStatusEl) {
@@ -492,19 +507,21 @@
           }
           return;
         }
+        googleOtpForm.dataset.verifying = '1';
         if (btnVerifyGoogleOtp) {
           btnVerifyGoogleOtp.disabled = true;
           btnVerifyGoogleOtp.textContent = 'Verifying...';
         }
         try {
-          const resp = await fetch(getApiBase() + '/api/auth/google-otp/verify', {
+          const resp = await fetchWithTimeout(getApiBase() + '/api/auth/google-otp/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
             body: JSON.stringify({ code })
-          });
+          }, 10000);
           const data = await resp.json().catch(() => ({}));
           if (resp.ok && data && data.ok) {
+            if (btnVerifyGoogleOtp) btnVerifyGoogleOtp.textContent = 'Entering Workspace...';
             window.location.href = data.redirectTo || 'app.html';
             return;
           }
@@ -512,12 +529,15 @@
             googleOtpStatusEl.textContent = (data && data.message) || 'Verification failed.';
             googleOtpStatusEl.style.display = 'block';
           }
-        } catch {
+        } catch (err) {
           if (googleOtpStatusEl) {
-            googleOtpStatusEl.textContent = 'Could not reach verification endpoint.';
+            googleOtpStatusEl.textContent = err?.name === 'AbortError'
+              ? 'Verification timed out. Please try again.'
+              : 'Could not reach verification endpoint.';
             googleOtpStatusEl.style.display = 'block';
           }
         } finally {
+          delete googleOtpForm.dataset.verifying;
           if (btnVerifyGoogleOtp) {
             btnVerifyGoogleOtp.disabled = false;
             btnVerifyGoogleOtp.textContent = 'Verify & Continue to Workspace';
@@ -527,13 +547,17 @@
 
       if (btnResendGoogleOtp) {
         btnResendGoogleOtp.addEventListener('click', async function () {
+          if (btnResendGoogleOtp.dataset.resending === '1') return;
+          btnResendGoogleOtp.dataset.resending = '1';
+          const origResendText = btnResendGoogleOtp.textContent;
           btnResendGoogleOtp.disabled = true;
+          btnResendGoogleOtp.textContent = 'Sending...';
           try {
-            const resp = await fetch(getApiBase() + '/api/auth/google-otp/resend', {
+            const resp = await fetchWithTimeout(getApiBase() + '/api/auth/google-otp/resend', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'include'
-            });
+            }, 10000);
             const data = await resp.json().catch(() => ({}));
             if (googleOtpStatusEl) {
               googleOtpStatusEl.textContent = resp.ok
@@ -541,13 +565,17 @@
                 : ((data && data.message) || 'Could not resend code.');
               googleOtpStatusEl.style.display = 'block';
             }
-          } catch {
+          } catch (err) {
             if (googleOtpStatusEl) {
-              googleOtpStatusEl.textContent = 'Could not reach resend endpoint.';
+              googleOtpStatusEl.textContent = err?.name === 'AbortError'
+                ? 'Resend timed out. Please try again.'
+                : 'Could not reach resend endpoint.';
               googleOtpStatusEl.style.display = 'block';
             }
           } finally {
+            delete btnResendGoogleOtp.dataset.resending;
             btnResendGoogleOtp.disabled = false;
+            btnResendGoogleOtp.textContent = origResendText;
           }
         });
       }
@@ -662,11 +690,14 @@
     const btnGoogle = document.getElementById('btn-google-signin');
     if (btnGoogle) {
       btnGoogle.addEventListener('click', async function () {
+        if (btnGoogle.dataset.connecting === '1') return;
+        btnGoogle.dataset.connecting = '1';
         btnGoogle.disabled = true;
         const originalText = btnGoogle.textContent;
         btnGoogle.textContent = 'Connecting to Google...';
+        let navigating = false;
         try {
-          const resp = await fetch(getApiBase() + '/api/auth/sign-in/social', {
+          const resp = await fetchWithTimeout(getApiBase() + '/api/auth/sign-in/social', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
@@ -675,18 +706,25 @@
               callbackURL: '/app.html',
               errorCallbackURL: '/index.html'
             })
-          });
+          }, 10000);
           const data = await resp.json().catch(() => ({}));
           if (resp.ok && data && data.url) {
+            navigating = true;
+            btnGoogle.textContent = 'Redirecting to Google...';
             window.location.href = data.url;
             return;
           }
           showToast((data && data.message) || 'Google Sign-In is not configured on this environment yet.');
         } catch (err) {
-          showToast('Google Sign-In requires the Cloudflare Worker backend.');
+          showToast(err?.name === 'AbortError'
+            ? 'Google Sign-In timed out. Please try again.'
+            : 'Google Sign-In requires the Cloudflare Worker backend.');
         } finally {
-          btnGoogle.disabled = false;
-          btnGoogle.textContent = originalText;
+          if (!navigating) {
+            delete btnGoogle.dataset.connecting;
+            btnGoogle.disabled = false;
+            btnGoogle.textContent = originalText;
+          }
         }
       });
     }

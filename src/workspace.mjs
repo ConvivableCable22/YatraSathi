@@ -12,9 +12,10 @@ import {
   STATE_CATALOG,
   findVerifiedPlaceById,
   generateFlexibleItinerary,
+  getJaipurCatalogPlaces,
   validateStateAndDestinations
 } from './destinations.mjs';
-import { generateGeminiItinerary, generateGeminiJaipurOptions } from './gemini.mjs';
+import { generateGeminiItinerary, generateGeminiJaipurOptions, suggestJaipurPlaces } from './gemini.mjs';
 
 const VALID_TRIP_STATUSES = new Set(['planning', 'upcoming', 'active', 'completed', 'archived']);
 const VALID_EXPENSE_CATEGORIES = new Set(['transport', 'stay', 'food', 'activities', 'other']);
@@ -687,6 +688,65 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     return jsonResponse({ ok: true });
   }
 
+  if (path === '/api/workspace/jaipur/places' && method === 'POST') {
+    const cooldownKey = `gemini_places:${userId}`;
+    const cooldownRow = await db
+      .prepare(`SELECT last_sent_at, window_count, window_started_at FROM email_cooldowns WHERE scope_key = ?`)
+      .bind(cooldownKey)
+      .first();
+    if (cooldownRow) {
+      if (now - Number(cooldownRow.last_sent_at) < 15_000) {
+        return jsonResponse({ ok: false, code: 'AI_RATE_LIMITED', message: 'Please wait 15 seconds between AI place suggestion requests.', fallbackPlaces: getJaipurCatalogPlaces() }, 429);
+      }
+      const withinHour = now - Number(cooldownRow.window_started_at) < 3_600_000;
+      if (withinHour && Number(cooldownRow.window_count) >= 10) {
+        return jsonResponse({ ok: false, code: 'AI_RATE_LIMITED', message: 'Hourly AI place suggestion limit reached. You can still select from YatraSathi’s verified Jaipur places.', fallbackPlaces: getJaipurCatalogPlaces() }, 429);
+      }
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const interests = Array.isArray(body.interests) ? body.interests : ['heritage'];
+
+    const nextWindowStart = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
+      ? Number(cooldownRow.window_started_at)
+      : now;
+    const nextWindowCount = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
+      ? Number(cooldownRow.window_count) + 1
+      : 1;
+    await db
+      .prepare(
+        `INSERT INTO email_cooldowns (scope_key, last_sent_at, window_count, window_started_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(scope_key) DO UPDATE SET
+           last_sent_at = excluded.last_sent_at,
+           window_count = excluded.window_count,
+           window_started_at = excluded.window_started_at`
+      )
+      .bind(cooldownKey, now, nextWindowCount, nextWindowStart)
+      .run();
+
+    try {
+      const suggestionResult = await suggestJaipurPlaces({ interests }, env);
+      return jsonResponse({
+        ok: true,
+        model: suggestionResult.model,
+        places: suggestionResult.places,
+        verifiedCount: suggestionResult.verifiedCount,
+        unverifiedCount: suggestionResult.unverifiedCount
+      });
+    } catch (err) {
+      return jsonResponse(
+        {
+          ok: false,
+          code: err?.code || 'GEMINI_ERROR',
+          message: err?.message || 'Could not fetch Gemini place suggestions.',
+          fallbackPlaces: getJaipurCatalogPlaces()
+        },
+        err?.status || 502
+      );
+    }
+  }
+
   const aiItMatch = path.match(/^\/api\/workspace\/trips\/([^/]+)\/ai-itinerary$/);
   if (aiItMatch && method === 'POST') {
     const tripId = decodeURIComponent(aiItMatch[1]);
@@ -698,22 +758,6 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     const tripRow = await db.prepare(`SELECT id, theme, selected_places_json, start_date, end_date FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).first();
     if (!tripRow) {
       return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Trip not found.' }, 404);
-    }
-
-    // Per-user AI rate limit (15s cooldown, max 10 requests/hour)
-    const cooldownKey = `gemini_ai:${userId}`;
-    const cooldownRow = await db
-      .prepare(`SELECT last_sent_at, window_count, window_started_at FROM email_cooldowns WHERE scope_key = ?`)
-      .bind(cooldownKey)
-      .first();
-    if (cooldownRow) {
-      if (now - Number(cooldownRow.last_sent_at) < 15_000) {
-        return jsonResponse({ ok: false, code: 'AI_RATE_LIMITED', message: 'Please wait 15 seconds between AI itinerary requests.' }, 429);
-      }
-      const withinHour = now - Number(cooldownRow.window_started_at) < 3_600_000;
-      if (withinHour && Number(cooldownRow.window_count) >= 10) {
-        return jsonResponse({ ok: false, code: 'AI_RATE_LIMITED', message: 'Hourly AI itinerary limit reached. Please retry later or plan manually.' }, 429);
-      }
     }
 
     const body = await request.json().catch(() => ({}));
@@ -739,6 +783,34 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       }, 400);
     }
 
+    // Per-user AI rate limit (15s cooldown, max 10 successful generations/hour)
+    const cooldownKey = `gemini_ai:${userId}`;
+    const cooldownRow = await db
+      .prepare(`SELECT last_sent_at, window_count, window_started_at FROM email_cooldowns WHERE scope_key = ?`)
+      .bind(cooldownKey)
+      .first();
+    if (cooldownRow) {
+      if (now - Number(cooldownRow.last_sent_at) < 15_000) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((15_000 - (now - Number(cooldownRow.last_sent_at))) / 1000));
+        return jsonResponse({ ok: false, code: 'AI_RATE_LIMITED', limitType: 'cooldown', retryAfterSeconds, message: `Please wait ${retryAfterSeconds} seconds between AI itinerary requests.` }, 429);
+      }
+      const withinHour = now - Number(cooldownRow.window_started_at) < 3_600_000;
+      if (withinHour && Number(cooldownRow.window_count) >= 10) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((3_600_000 - (now - Number(cooldownRow.window_started_at))) / 1000));
+        const mins = Math.floor(retryAfterSeconds / 60);
+        const secs = retryAfterSeconds % 60;
+        const waitLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+        return jsonResponse({
+          ok: false,
+          code: 'AI_RATE_LIMITED',
+          limitType: 'hourly',
+          retryAfterSeconds,
+          resetAt: Number(cooldownRow.window_started_at) + 3_600_000,
+          message: `Hourly AI itinerary limit reached. Retry in ${waitLabel} or use Customize Your Own.`
+        }, 429);
+      }
+    }
+
     let durationDays = Math.round(Number(body.durationDays) || 0);
     if (!durationDays && tripRow.start_date && tripRow.end_date) {
       const diff = Math.round((new Date(tripRow.end_date) - new Date(tripRow.start_date)) / 86_400_000) + 1;
@@ -746,53 +818,57 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     }
     durationDays = Math.max(1, Math.min(14, durationDays || 3));
 
+    const profilePrefRow = await db
+      .prepare(`SELECT pacing, budget_pref, interests_json FROM user_profiles WHERE user_id = ?`)
+      .bind(userId)
+      .first();
+    const profileInterests = safeJsonParse(profilePrefRow?.interests_json, []);
     const preferences = {
-      pacing: body.pacing || 'relaxed',
-      budgetPref: body.budgetPref || 'balanced',
-      interests: Array.isArray(body.interests) ? body.interests : ['heritage', 'food']
+      pacing: body.pacing || profilePrefRow?.pacing || 'relaxed',
+      budgetPref: body.budgetPref || profilePrefRow?.budget_pref || 'balanced',
+      interests: Array.isArray(body.interests) && body.interests.length
+        ? body.interests
+        : (Array.isArray(profileInterests) && profileInterests.length ? profileInterests : ['heritage', 'food'])
     };
-
-    // Update rate-limit window before calling Gemini
-    const nextWindowStart = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
-      ? Number(cooldownRow.window_started_at)
-      : now;
-    const nextWindowCount = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
-      ? Number(cooldownRow.window_count) + 1
-      : 1;
-    await db
-      .prepare(
-        `INSERT INTO email_cooldowns (scope_key, last_sent_at, window_count, window_started_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(scope_key) DO UPDATE SET
-           last_sent_at = excluded.last_sent_at,
-           window_count = excluded.window_count,
-           window_started_at = excluded.window_started_at`
-      )
-      .bind(cooldownKey, now, nextWindowCount, nextWindowStart)
-      .run();
 
     let aiResult;
     try {
-      if (Array.isArray(body.selectedPlaceIds)) {
-        aiResult = await generateGeminiJaipurOptions(
-          { selectedPlaceIds: body.selectedPlaceIds, durationDays, preferences },
-          env
-        );
-        return jsonResponse({
-          ok: true,
-          tripId,
-          model: aiResult.model,
-          durationDays: aiResult.durationDays,
-          options: aiResult.options,
-          unmatchedCount: aiResult.unmatchedCount,
-          disclaimer: 'AI-generated suggestions only — illustrative routes, not verified live directions, travel times, opening hours, availability, or prices.'
-        });
-      }
-
-      aiResult = await generateGeminiItinerary(
-        { stateKey, destinationIds: validation.destinationIds, durationDays, preferences },
+      const selectedPlaceIds = Array.isArray(body.selectedPlaceIds) && body.selectedPlaceIds.length > 0
+        ? body.selectedPlaceIds
+        : getJaipurCatalogPlaces().filter(p => p.verified).map(p => p.placeId);
+      aiResult = await generateGeminiJaipurOptions(
+        { selectedPlaceIds, durationDays, preferences },
         env
       );
+
+      // Charge per-user rate-limit allowance only after a successful Gemini generation
+      const nextWindowStart = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
+        ? Number(cooldownRow.window_started_at)
+        : now;
+      const nextWindowCount = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
+        ? Number(cooldownRow.window_count) + 1
+        : 1;
+      await db
+        .prepare(
+          `INSERT INTO email_cooldowns (scope_key, last_sent_at, window_count, window_started_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(scope_key) DO UPDATE SET
+             last_sent_at = excluded.last_sent_at,
+             window_count = excluded.window_count,
+             window_started_at = excluded.window_started_at`
+        )
+        .bind(cooldownKey, now, nextWindowCount, nextWindowStart)
+        .run();
+
+      return jsonResponse({
+        ok: true,
+        tripId,
+        model: aiResult.model,
+        durationDays: aiResult.durationDays,
+        options: aiResult.options,
+        unmatchedCount: aiResult.unmatchedCount,
+        disclaimer: 'AI-generated suggestions only — illustrative routes, not verified live directions, travel times, opening hours, availability, or prices.'
+      });
     } catch (err) {
       return jsonResponse(
         { ok: false, code: err?.code || 'GEMINI_ERROR', message: err?.message || 'Could not generate AI itinerary.' },

@@ -1,0 +1,1075 @@
+/* ==========================================================================
+   YatraSathi Flight Booking Module — Native Token Styles
+   Uses only existing :root variables from css/styles.css & css/app.css.
+   ========================================================================== */
+
+.yb-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+}
+
+.yb-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.yb-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  margin: 0;
+  color: var(--color-brand-ink);
+}
+
+.yb-subtitle {
+  margin: 4px 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+}
+
+.yb-top-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  background: var(--color-surface-muted);
+  padding: 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border-default);
+}
+
+.yb-top-tab {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 0.875rem;
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.yb-top-tab.active {
+  background: var(--color-brand-ink);
+  color: var(--color-text-inverse);
+}
+
+.yb-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  background: var(--color-surface-card);
+  border: 2px solid var(--color-brand-ink);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sticker);
+}
+
+.yb-mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.yb-mode-btn.active {
+  background: var(--color-brand-teal);
+  color: var(--color-text-inverse);
+}
+
+.yb-coming-soon-card {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-2xl) var(--space-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.yb-top-tab-badge {
+  background: var(--color-brand-saffron);
+  color: var(--color-brand-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+}
+
+/* Sticky Search Bar */
+.yb-search-sticky {
+  position: sticky;
+  top: 12px;
+  z-index: 25;
+  background: var(--color-surface-card);
+  border: 2px solid var(--color-brand-ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sticker);
+  padding: var(--space-md);
+}
+
+.yb-trip-type-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.yb-pill-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yb-pill-btn {
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-default);
+  color: var(--color-text-secondary);
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.yb-pill-btn.active {
+  background: var(--color-brand-teal-light);
+  color: var(--color-brand-teal);
+  border-color: var(--color-brand-teal);
+}
+
+.yb-ist-note {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.yb-legs-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.yb-search-grid {
+  display: grid;
+  grid-template-columns: 1.2fr auto 1.2fr 1fr 1fr 1.2fr auto;
+  gap: var(--space-xs);
+  align-items: end;
+}
+
+.yb-search-grid.one-way {
+  grid-template-columns: 1.25fr auto 1.25fr 1fr 1.25fr auto;
+}
+
+.yb-search-grid.multi-leg {
+  grid-template-columns: 1.3fr auto 1.3fr 1fr auto;
+}
+
+.yb-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.yb-field label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.yb-input,
+.yb-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  box-sizing: border-box;
+}
+
+.yb-input:focus,
+.yb-select:focus {
+  outline: 2px solid var(--color-brand-teal);
+  outline-offset: 1px;
+  border-color: var(--color-brand-teal);
+}
+
+.yb-input.is-invalid,
+.yb-select.is-invalid {
+  border-color: var(--color-state-error);
+}
+
+.yb-swap-btn {
+  width: 40px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-muted);
+  color: var(--color-brand-ink);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.yb-swap-btn:hover {
+  background: var(--color-brand-teal-light);
+  color: var(--color-brand-teal);
+}
+
+/* Autocomplete Dropdown */
+.yb-autocomplete-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 260px;
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-brand-ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  z-index: 40;
+  padding: 4px;
+  list-style: none;
+  margin: 0;
+}
+
+.yb-autocomplete-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.yb-autocomplete-item:hover,
+.yb-autocomplete-item.active {
+  background: var(--color-brand-teal-light);
+}
+
+.yb-airport-code {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--color-brand-teal);
+  font-size: 0.9375rem;
+}
+
+.yb-airport-meta {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8125rem;
+}
+
+.yb-airport-sub {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+/* Travellers & Cabin Popover */
+.yb-travellers-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-default);
+  color: var(--color-text-primary);
+  font-family: var(--font-body);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.yb-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 280px;
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-brand-ink);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-md);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.yb-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.yb-stepper-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yb-stepper-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-muted);
+  color: var(--color-brand-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.yb-stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.yb-error-banner {
+  margin-top: var(--space-xs);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-state-error-bg);
+  color: var(--color-state-error);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* 7-day Date Strip */
+.yb-date-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(96px, 1fr));
+  gap: var(--space-xs);
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.yb-date-chip {
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-card);
+  border-radius: var(--radius-md);
+  padding: 10px 8px;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.yb-date-chip:hover:not(:disabled) {
+  border-color: var(--color-brand-teal);
+}
+
+.yb-date-chip.active {
+  border-color: var(--color-brand-ink);
+  background: var(--color-brand-saffron);
+  box-shadow: 2px 2px 0 var(--color-brand-ink);
+}
+
+.yb-date-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.yb-date-chip-day {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.yb-date-chip.active .yb-date-chip-day {
+  color: var(--color-brand-ink);
+}
+
+.yb-date-chip-price {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-brand-teal);
+}
+
+.yb-date-chip.active .yb-date-chip-price {
+  color: var(--color-brand-ink);
+}
+
+/* Results Toolbar & Grid */
+.yb-results-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.yb-results-count {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  margin: 0;
+}
+
+.yb-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.yb-mobile-filter-btn {
+  display: none;
+}
+
+.yb-main-grid {
+  display: grid;
+  grid-template-columns: 270px 1fr;
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.yb-filters-panel {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.yb-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding-bottom: var(--space-sm);
+}
+
+.yb-filter-group:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.yb-filter-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+  margin: 0;
+}
+
+.yb-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.yb-results-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.yb-leg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.yb-leg-tab {
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-card);
+  border-radius: var(--radius-md);
+  padding: 8px 14px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yb-leg-tab.active {
+  border-color: var(--color-brand-teal);
+  background: var(--color-brand-teal-light);
+  color: var(--color-brand-teal);
+}
+
+/* Flight Card */
+.yb-flight-card {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  display: grid;
+  grid-template-columns: 160px 1fr 180px;
+  gap: var(--space-md);
+  align-items: center;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.yb-flight-card:hover {
+  border-color: var(--color-brand-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.yb-flight-card.selected {
+  border: 2px solid var(--color-brand-teal);
+  background: var(--color-brand-teal-light);
+}
+
+.yb-airline-col {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.yb-airline-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-ink);
+  color: var(--color-brand-saffron);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.875rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.yb-airline-name {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+.yb-flight-num {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.yb-route-col {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: var(--space-md);
+  align-items: center;
+}
+
+.yb-time-big {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.yb-code-sub {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.yb-duration-mid {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.yb-route-line {
+  height: 2px;
+  background: var(--color-border-default);
+  position: relative;
+}
+
+.yb-route-line::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-brand-teal);
+}
+
+.yb-price-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.yb-price-big {
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--color-brand-ink);
+}
+
+.yb-seats-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-state-warning);
+  background: var(--color-state-warning-bg);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.yb-amenities-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border-default);
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.yb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-muted);
+  font-weight: 600;
+}
+
+/* Selection Bar for Round-trip / Multi-city */
+.yb-selection-tray {
+  position: sticky;
+  bottom: 16px;
+  z-index: 20;
+  background: var(--color-brand-ink);
+  color: var(--color-text-inverse);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+/* Skeleton & Empty State */
+.yb-skeleton-card {
+  height: 118px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(90deg, var(--color-surface-muted) 25%, var(--color-border-subtle) 50%, var(--color-surface-muted) 75%);
+  background-size: 200% 100%;
+  animation: yb-shimmer 1.2s infinite;
+}
+
+@keyframes yb-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.yb-empty-state {
+  background: var(--color-surface-card);
+  border: 1.5px dashed var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-2xl) var(--space-lg);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* Booking Modal */
+.yb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(23, 34, 31, 0.6);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-md);
+}
+
+.yb-modal {
+  width: min(920px, 100%);
+  max-height: 92vh;
+  background: var(--color-brand-paper);
+  border: 2px solid var(--color-brand-ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sticker);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.yb-modal-header {
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-surface-card);
+  border-bottom: 1.5px solid var(--color-border-default);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.yb-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: var(--space-sm) var(--space-lg);
+  background: var(--color-surface-muted);
+  border-bottom: 1px solid var(--color-border-default);
+}
+
+.yb-step-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-default);
+}
+
+.yb-step-pill.active {
+  background: var(--color-brand-ink);
+  color: var(--color-text-inverse);
+  border-color: var(--color-brand-ink);
+}
+
+.yb-step-pill.done {
+  background: var(--color-state-success-bg);
+  color: var(--color-state-success);
+  border-color: var(--color-state-success);
+}
+
+.yb-hold-timer {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-brand-coral-light);
+  color: var(--color-state-error);
+}
+
+.yb-modal-body {
+  padding: var(--space-lg);
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.yb-modal-footer {
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-surface-card);
+  border-top: 1.5px solid var(--color-border-default);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+/* Fare Tiers */
+.yb-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-md);
+}
+
+.yb-tier-card {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.yb-tier-card.selected {
+  border: 2px solid var(--color-brand-teal);
+  background: var(--color-brand-teal-light);
+  box-shadow: 2px 2px 0 var(--color-brand-ink);
+}
+
+/* Seat Map */
+.yb-seat-map-wrap {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.yb-seat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  font-size: 0.75rem;
+}
+
+.yb-seat-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.yb-seat-row {
+  display: grid;
+  grid-template-columns: 24px repeat(3, 38px) 22px repeat(3, 38px);
+  gap: 6px;
+  align-items: center;
+}
+
+.yb-seat-btn {
+  height: 36px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-default);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.yb-seat-btn.exit {
+  border-color: var(--color-brand-saffron);
+  background: var(--color-state-warning-bg);
+}
+
+.yb-seat-btn.selected {
+  background: var(--color-brand-teal);
+  color: var(--color-text-inverse);
+  border-color: var(--color-brand-ink);
+}
+
+.yb-seat-btn:disabled {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Passenger & Pay Grids */
+.yb-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-sm);
+}
+
+.yb-pay-layout {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.yb-breakdown-box {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yb-breakdown-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.875rem;
+  gap: 8px;
+}
+
+.yb-breakdown-row.total {
+  border-top: 1.5px solid var(--color-brand-ink);
+  padding-top: 8px;
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.yb-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border-default);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  cursor: help;
+}
+
+/* Boarding Pass */
+.yb-boarding-pass {
+  background: var(--color-surface-card);
+  border: 2px solid var(--color-brand-ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sticker);
+  overflow: hidden;
+}
+
+.yb-bp-top {
+  background: var(--color-brand-ink);
+  color: var(--color-text-inverse);
+  padding: var(--space-sm) var(--space-md);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.yb-bp-body {
+  padding: var(--space-md);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-md);
+  align-items: center;
+}
+
+.yb-bp-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(80px, 1fr));
+  gap: var(--space-sm);
+  margin-top: var(--space-sm);
+}
+
+/* Toast Stack */
+.yb-toast-stack {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.yb-toast {
+  background: var(--color-brand-ink);
+  color: var(--color-text-inverse);
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Mobile Responsive */
+@media (max-width: 960px) {
+  .yb-search-grid,
+  .yb-search-grid.one-way,
+  .yb-search-grid.multi-leg {
+    grid-template-columns: 1fr;
+  }
+  .yb-swap-btn {
+    width: 100%;
+    height: 36px;
+  }
+  .yb-main-grid {
+    grid-template-columns: 1fr;
+  }
+  .yb-mobile-filter-btn {
+    display: inline-flex;
+  }
+  .yb-filters-panel {
+    display: none;
+  }
+  .yb-filters-panel.mobile-open {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 82vh;
+    overflow-y: auto;
+    z-index: 1050;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border: 2px solid var(--color-brand-ink);
+    box-shadow: var(--shadow-lg);
+  }
+  .yb-flight-card {
+    grid-template-columns: 1fr;
+  }
+  .yb-price-col {
+    align-items: flex-start;
+  }
+  .yb-tier-grid,
+  .yb-form-grid,
+  .yb-pay-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .yb-modal-backdrop {
+    padding: 0;
+  }
+  .yb-modal {
+    width: 100%;
+    height: 100vh;
+    max-height: 100vh;
+    border-radius: 0;
+    border: 0;
+  }
+  .yb-bp-body {
+    grid-template-columns: 1fr;
+  }
+  .yb-bp-meta {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

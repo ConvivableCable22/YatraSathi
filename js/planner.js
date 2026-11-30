@@ -87,6 +87,7 @@
       const err = new Error(data.message || `Request failed (${resp.status})`);
       err.status = resp.status;
       err.code = data.code || '';
+      err.retryAfterSeconds = Number(data.retryAfterSeconds) || 0;
       throw err;
     }
     return data;
@@ -109,6 +110,22 @@
     const trip = state.trips.find(t => t.id === state.activeTripId) || state.trips[0];
     const theme = (trip && trip.theme) || 'rajasthan';
     return DESTINATION_CENTERS[theme] || DESTINATION_CENTERS.rajasthan;
+  }
+
+  function haversineKm(lat1, lng1, lat2, lng2) {
+    const toRad = deg => (deg * Math.PI) / 180;
+    const R = 6371;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a =
+      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function formatStraightLineKm(km) {
+    if (!Number.isFinite(km)) return 'Distance unavailable';
+    return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
   }
 
   function renderLeafletMap({ mapEl, fallbackEl, badgeEl, stops, focusedIndex, onMarkerSelect, totalsEl }) {
@@ -175,18 +192,54 @@
     }
 
     entry.layerGroup.clearLayers();
+    const allStops = Array.isArray(stops) ? stops : [];
     const latLngs = coordStops.map(s => [s.lat, s.lng]);
+    let mappedSegments = 0;
+    let unmappedSegments = 0;
 
-    if (latLngs.length >= 2) {
-      window.L.polyline(latLngs, {
-        color: '#06706B',
-        weight: 4,
-        opacity: 0.9,
-        dashArray: '8, 6'
+    for (let i = 0; i < allStops.length - 1; i++) {
+      const prev = allStops[i];
+      const next = allStops[i + 1];
+      const prevOk = prev && Number.isFinite(prev.lat) && Number.isFinite(prev.lng);
+      const nextOk = next && Number.isFinite(next.lat) && Number.isFinite(next.lng);
+      if (!prevOk || !nextOk) {
+        unmappedSegments++;
+        continue;
+      }
+
+      mappedSegments++;
+      window.L.polyline(
+        [
+          [prev.lat, prev.lng],
+          [next.lat, next.lng]
+        ],
+        {
+          color: '#06706B',
+          weight: 4,
+          opacity: 0.9,
+          dashArray: '8, 6'
+        }
+      ).addTo(entry.layerGroup);
+
+      const distLabel = formatStraightLineKm(haversineKm(prev.lat, prev.lng, next.lat, next.lng));
+      const midLat = (prev.lat + next.lat) / 2;
+      const midLng = (prev.lng + next.lng) / 2;
+      const distIcon = window.L.divIcon({
+        className: 'leaflet-distance-pin',
+        html: `<span class="leaflet-distance-pill" role="note" aria-label="${escapeHtmlAttr(distLabel)} straight-line distance from ${escapeHtmlAttr(prev.name)} to ${escapeHtmlAttr(next.name)} (illustrative, not road distance)" title="Straight-line distance (illustrative, not road distance)">${escapeHtmlAttr(distLabel)}</span>`,
+        iconSize: null,
+        iconAnchor: [0, 0]
+      });
+      window.L.marker([midLat, midLng], {
+        icon: distIcon,
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: -50
       }).addTo(entry.layerGroup);
     }
 
-    coordStops.forEach((stop, idx) => {
+    allStops.forEach((stop, idx) => {
+      if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
       const shortName = escapeHtmlAttr(stop.name.split(' ').slice(0, 2).join(' '));
       const isFocused = idx === focusedIndex;
       const icon = window.L.divIcon({
@@ -215,10 +268,16 @@
 
     if (badgeEl) {
       if (!coordStops.length) {
-        badgeEl.textContent = 'OpenStreetMap • Destination center (stops lack coordinates)';
+        badgeEl.textContent = allStops.length >= 2
+          ? 'Distance unavailable • Stops lack verified coordinates'
+          : 'OpenStreetMap • Destination center (stops lack coordinates)';
+      } else if (unmappedSegments > 0 && mappedSegments > 0) {
+        badgeEl.textContent = 'Straight-line distances (illustrative) • Distance unavailable for unverified stops';
+      } else if (mappedSegments > 0) {
+        badgeEl.textContent = 'Straight-line distances (illustrative) • Not road directions or travel times';
       } else {
-        badgeEl.textContent = latLngs.length >= 2
-          ? 'Straight-line preview • Not road directions or travel times'
+        badgeEl.textContent = allStops.length >= 2
+          ? 'Distance unavailable • Add verified coordinates to connect stops'
           : 'OpenStreetMap • Stop location';
       }
     }
@@ -266,7 +325,7 @@
     document.body.style.overflow = '';
   }
 
-  const COMING_SOON_SECTIONS = new Set(['bookings', 'expenses', 'achievements', 'trip-reviews']);
+  const COMING_SOON_SECTIONS = new Set(['expenses', 'achievements', 'trip-reviews']);
 
   function switchSection(sectionId) {
     if (COMING_SOON_SECTIONS.has(sectionId)) {
@@ -305,10 +364,23 @@
     });
 
     state.activeSection = sectionId;
+    try {
+      const curHash = window.location.hash || '';
+      if (sectionId === 'bookings') {
+        if (!curHash.startsWith('#bookings')) {
+          history.replaceState(null, '', '#bookings/self/flights');
+        }
+      } else if (curHash !== `#${sectionId}`) {
+        history.replaceState(null, '', `#${sectionId}`);
+      }
+    } catch (_) {}
     if (sectionId === 'achievements' && typeof window.__yatraRenderAchievements === 'function') {
       window.__yatraRenderAchievements();
     } else if (sectionId === 'dashboard' && typeof window.__yatraRenderDashboard === 'function') {
       window.__yatraRenderDashboard();
+      import(new URL('booking/booking.js', window.location.href).href).then(m => m.renderNextFlightCard && m.renderNextFlightCard()).catch(() => {});
+    } else if (sectionId === 'bookings') {
+      loadAndMountBookings();
     } else if (sectionId === 'expenses' && typeof window.__yatraRenderExpenses === 'function') {
       window.__yatraRenderExpenses();
     } else if (sectionId === 'my-trips' && typeof window.__yatraRenderMyTrips === 'function') {
@@ -409,16 +481,37 @@
     const sidebarTripName = document.getElementById('sidebar-active-trip-name');
     const sidebarTripMeta = document.getElementById('sidebar-active-trip-meta');
     const itineraryName = document.getElementById('itinerary-active-trip-name');
-    const itinerarySubtitle = document.getElementById('itinerary-trip-subtitle');
+    const itineraryMeta = document.getElementById('itinerary-trip-meta');
+    const progressList = document.getElementById('itinerary-progress-list');
     const mapsName = document.getElementById('maps-active-trip-name');
+
+    const updateProgressSteps = (hasTrip, hasStops) => {
+      if (!progressList) return;
+      const tripStep = progressList.querySelector('[data-step="trip"]');
+      const buildStep = progressList.querySelector('[data-step="build"]');
+      const mapStep = progressList.querySelector('[data-step="map"]');
+      if (tripStep) {
+        tripStep.classList.toggle('is-done', hasTrip);
+        tripStep.classList.toggle('is-active', !hasTrip);
+      }
+      if (buildStep) {
+        buildStep.classList.toggle('is-done', hasTrip && hasStops);
+        buildStep.classList.toggle('is-active', hasTrip && !hasStops);
+      }
+      if (mapStep) {
+        mapStep.classList.toggle('is-active', hasTrip && hasStops);
+        mapStep.classList.remove('is-done');
+      }
+    };
 
     if (!trip) {
       state.activeTripId = null;
       if (sidebarTripName) sidebarTripName.textContent = 'No active trip';
       if (sidebarTripMeta) sidebarTripMeta.textContent = 'Create a Jaipur trip to start';
-      if (itineraryName) itineraryName.textContent = 'Jaipur';
-      if (itinerarySubtitle) itinerarySubtitle.innerHTML = 'Select or create a trip (starting with <strong>Jaipur</strong>) to build your day-by-day itinerary.';
+      if (itineraryName) itineraryName.textContent = 'Jaipur Itinerary Builder';
+      if (itineraryMeta) itineraryMeta.innerHTML = '<span id="itinerary-trip-subtitle">Select or create a trip in My Trips to save your itinerary.</span>';
       if (mapsName) mapsName.textContent = 'your active trip';
+      updateProgressSteps(false, false);
       renderActiveTripItineraryList(null);
       return;
     }
@@ -428,9 +521,27 @@
     if (sidebarTripName) sidebarTripName.textContent = trip.name;
     if (sidebarTripMeta) sidebarTripMeta.textContent = `${trip.destination} • ${trip.startDate} – ${trip.endDate}`;
 
-    // Section 3: Itinerary Builder Header
+    // Section 3: Itinerary Builder Header (show only available trip metadata)
     if (itineraryName) itineraryName.textContent = trip.name;
-    if (itinerarySubtitle) itinerarySubtitle.innerHTML = `Planning for <strong>${trip.name}</strong> • ${trip.destination}`;
+    if (itineraryMeta) {
+      const pills = [];
+      if (trip.startDate && trip.endDate) {
+        pills.push(`<span class="itinerary-meta-pill">${trip.startDate} – ${trip.endDate}</span>`);
+      } else if (trip.startDate) {
+        pills.push(`<span class="itinerary-meta-pill">${trip.startDate}</span>`);
+      }
+      if (Number(trip.budget) > 0) {
+        pills.push(`<span class="itinerary-meta-pill">₹${Number(trip.budget).toLocaleString('en-IN')} Budget</span>`);
+      }
+      if (Number(trip.travelers) > 0) {
+        pills.push(`<span class="itinerary-meta-pill">${Number(trip.travelers)} Traveller${Number(trip.travelers) === 1 ? '' : 's'}</span>`);
+      }
+      itineraryMeta.innerHTML = pills.length
+        ? pills.join('')
+        : `<span id="itinerary-trip-subtitle">${trip.destination || 'Jaipur'}</span>`;
+    }
+    const tripStopsCount = (state.itineraryItems || []).filter(it => it.tripId === trip.id).length;
+    updateProgressSteps(true, tripStopsCount > 0);
     if (mapsName) mapsName.textContent = trip.name;
 
     // Section 6: Expenses Financial KPI Grid
@@ -1496,8 +1607,13 @@
   // --- 9. Itinerary Planning Modes, Linked Map, Route Comparison & Customise ---
   function initItineraryRoutePlanner() {
     const optionsListEl = document.getElementById('itinerary-options-list');
-    const compareGridEl = document.getElementById('route-compare-grid');
     const customisePanelEl = document.getElementById('customise-builder-panel');
+    const btnBack = document.getElementById('btn-itinerary-back');
+    if (btnBack) {
+      btnBack.addEventListener('click', function () {
+        switchSection(state.trips.length ? 'my-trips' : 'dashboard');
+      });
+    }
     const modeButtons = document.querySelectorAll('.planning-mode-btn');
     const mapEl = document.getElementById('itinerary-leaflet-map');
     const mapFallbackEl = document.getElementById('itinerary-map-fallback');
@@ -1513,16 +1629,54 @@
     const formCustomPlace = document.getElementById('form-customise-place');
     const btnSaveCustomise = document.getElementById('btn-save-customise-route');
 
-    if (!optionsListEl || !compareGridEl) return;
+    if (!optionsListEl) return;
 
     const DEST_CATALOG = {
       rajasthan: {
         places: [
-          { id: 'raj-jai-1', name: 'Heritage Haveli Check-in (Bani Park)', visitTime: '09:30 AM – 10:15 AM', durationMins: 45, location: 'Bani Park, Jaipur', estCost: 0, notes: 'Base check-in & morning chai.', lat: 26.9260, lng: 75.7920 },
-          { id: 'raj-jai-2', name: 'City Palace & Jantar Mantar', visitTime: '10:45 AM – 01:15 PM', durationMins: 150, location: 'Old City, Jaipur', estCost: 1200, notes: 'Estimated entry reference; verify hours locally.', lat: 26.9258, lng: 75.8237 },
-          { id: 'raj-jai-3', name: 'Hawa Mahal & Bapu Bazaar', visitTime: '02:00 PM – 03:45 PM', durationMins: 105, location: 'Sireh Deori, Jaipur', estCost: 450, notes: 'Iconic facade & local craft lanes.', lat: 26.9239, lng: 75.8267 },
-          { id: 'raj-jai-4', name: 'Amer Fort & Panna Meena Stepwell', visitTime: '09:00 AM – 11:30 AM', durationMins: 150, location: 'Amer, Jaipur', estCost: 800, notes: 'Hilltop fort & historic stepwell.', lat: 26.9855, lng: 75.8513 },
-          { id: 'raj-jai-5', name: 'Nahargarh Fort Sunset', visitTime: '04:30 PM – 06:30 PM', durationMins: 120, location: 'Aravalli Hills, Jaipur', estCost: 350, notes: 'Panoramic twilight city views.', lat: 26.9373, lng: 75.8155 }
+          // Preserved 5 core Jaipur places
+          { id: 'raj-jai-1', category: 'Forts and Heritage', name: 'Heritage Haveli Check-in (Bani Park)', visitTime: '09:30 AM – 10:15 AM', durationMins: 45, location: 'Bani Park, Jaipur', estCost: 0, notes: 'Base check-in & morning chai.', lat: 26.9260, lng: 75.7920, verified: true },
+          { id: 'raj-jai-2', category: 'Forts and Heritage', name: 'City Palace & Jantar Mantar', visitTime: '10:45 AM – 01:15 PM', durationMins: 150, location: 'Old City, Jaipur', estCost: 1200, notes: 'Estimated entry reference; verify hours locally.', lat: 26.9258, lng: 75.8237, verified: true },
+          { id: 'raj-jai-3', category: 'Forts and Heritage', name: 'Hawa Mahal & Bapu Bazaar', visitTime: '02:00 PM – 03:45 PM', durationMins: 105, location: 'Sireh Deori, Jaipur', estCost: 450, notes: 'Iconic facade & local craft lanes.', lat: 26.9239, lng: 75.8267, verified: true },
+          { id: 'raj-jai-4', category: 'Forts and Heritage', name: 'Amer Fort & Panna Meena Stepwell', visitTime: '09:00 AM – 11:30 AM', durationMins: 150, location: 'Amer, Jaipur', estCost: 800, notes: 'Hilltop fort & historic stepwell.', lat: 26.9855, lng: 75.8513, verified: true },
+          { id: 'raj-jai-5', category: 'Forts and Heritage', name: 'Nahargarh Fort Sunset', visitTime: '04:30 PM – 06:30 PM', durationMins: 120, location: 'Aravalli Hills, Jaipur', estCost: 350, notes: 'Panoramic twilight city views.', lat: 26.9373, lng: 75.8155, verified: true },
+          // Expanded verified Jaipur places (OpenStreetMap Nominatim)
+          { id: 'raj-jai-6', category: 'Forts and Heritage', name: 'Jaigarh Fort', visitTime: '10:00 AM', durationMins: 90, location: 'Amer, Jaipur', estCost: 0, notes: '', lat: 26.9837, lng: 75.8452, verified: true },
+          { id: 'raj-jai-7', category: 'Forts and Heritage', name: 'Jal Mahal', visitTime: '05:00 PM', durationMins: 45, location: 'Amer Road, Jaipur', estCost: 0, notes: '', lat: 26.9535, lng: 75.8461, verified: true },
+          { id: 'raj-jai-8', category: 'Forts and Heritage', name: 'Sargasuli Tower', visitTime: '11:00 AM', durationMins: 45, location: 'Tripolia Bazar, Jaipur', estCost: 0, notes: '', lat: 26.9244, lng: 75.8208, verified: true },
+          { id: 'raj-jai-9', category: 'Forts and Heritage', name: 'Patrika Gate', visitTime: '08:30 AM', durationMins: 45, location: 'Jawahar Circle, Jaipur', estCost: 0, notes: '', lat: 26.8415, lng: 75.8014, verified: true },
+          { id: 'raj-jai-10', category: 'Museums and Culture', name: 'Albert Hall Museum', visitTime: '10:30 AM', durationMins: 90, location: 'Adarsh Nagar, Jaipur', estCost: 0, notes: '', lat: 26.9117, lng: 75.8195, verified: true },
+          { id: 'raj-jai-11', category: 'Museums and Culture', name: 'Jawahar Kala Kendra', visitTime: '03:00 PM', durationMins: 75, location: 'JLN Marg, Jaipur', estCost: 0, notes: '', lat: 26.8763, lng: 75.8091, verified: true },
+          { id: 'raj-jai-12', category: 'Museums and Culture', name: 'Anokhi Museum of Hand Printing', visitTime: '11:30 AM', durationMins: 60, location: 'Amer, Jaipur', estCost: 0, notes: '', lat: 26.9925, lng: 75.8505, verified: true },
+          { id: 'raj-jai-13', category: 'Museums and Culture', name: 'Jaipur Wax Museum', visitTime: '03:30 PM', durationMins: 60, location: 'Nahargarh Fort, Jaipur', estCost: 0, notes: '', lat: 26.9391, lng: 75.8163, verified: true },
+          { id: 'raj-jai-14', category: 'Temples and Spiritual Places', name: 'Birla Mandir', visitTime: '06:00 PM', durationMins: 60, location: 'Tilak Nagar, Jaipur', estCost: 0, notes: '', lat: 26.8922, lng: 75.8155, verified: true },
+          { id: 'raj-jai-15', category: 'Temples and Spiritual Places', name: 'Galtaji Temple (Monkey Temple)', visitTime: '08:30 AM', durationMins: 90, location: 'Galta Gate, Jaipur', estCost: 0, notes: '', lat: 26.9171, lng: 75.8582, verified: true },
+          { id: 'raj-jai-16', category: 'Temples and Spiritual Places', name: 'Moti Dungri Ganesh Temple', visitTime: '09:00 AM', durationMins: 45, location: 'Moti Dungri, Jaipur', estCost: 0, notes: '', lat: 26.8932, lng: 75.8166, verified: true },
+          { id: 'raj-jai-17', category: 'Gardens and Outdoor Attractions', name: 'Central Park Jaipur', visitTime: '07:00 AM', durationMins: 60, location: 'Prithviraj Road, Jaipur', estCost: 0, notes: '', lat: 26.9044, lng: 75.8099, verified: true },
+          { id: 'raj-jai-18', category: 'Gardens and Outdoor Attractions', name: 'Sisodia Rani Garden', visitTime: '04:00 PM', durationMins: 60, location: 'Agra Road, Jaipur', estCost: 0, notes: '', lat: 26.8994, lng: 75.8595, verified: true },
+          { id: 'raj-jai-19', category: 'Gardens and Outdoor Attractions', name: 'Jawahar Circle Garden', visitTime: '06:00 PM', durationMins: 60, location: 'Jawahar Circle, Jaipur', estCost: 0, notes: '', lat: 26.8398, lng: 75.8009, verified: true },
+          { id: 'raj-jai-20', category: 'Gardens and Outdoor Attractions', name: 'Nahargarh Biological Park', visitTime: '09:30 AM', durationMins: 120, location: 'NH248, Kukas, Jaipur', estCost: 0, notes: '', lat: 27.0141, lng: 75.8746, verified: true },
+          { id: 'raj-jai-21', category: 'Markets and Shopping', name: 'Johari Bazaar', visitTime: '04:30 PM', durationMins: 90, location: 'Old City, Jaipur', estCost: 0, notes: '', lat: 26.9159, lng: 75.8248, verified: true },
+          { id: 'raj-jai-22', category: 'Markets and Shopping', name: 'Tripolia Bazaar', visitTime: '05:00 PM', durationMins: 60, location: 'Old City, Jaipur', estCost: 0, notes: '', lat: 26.9239, lng: 75.8227, verified: true },
+          { id: 'raj-jai-23', category: 'Markets and Shopping', name: 'Chandpole Bazaar', visitTime: '05:00 PM', durationMins: 60, location: 'Chandpole, Jaipur', estCost: 0, notes: '', lat: 26.9267, lng: 75.8091, verified: true },
+          { id: 'raj-jai-24', category: 'Markets and Shopping', name: 'MI Road', visitTime: '06:00 PM', durationMins: 75, location: 'Mirza Ismail Road, Jaipur', estCost: 0, notes: '', lat: 26.9166, lng: 75.8070, verified: true },
+          { id: 'raj-jai-25', category: 'Markets and Shopping', name: 'Nehru Bazaar', visitTime: '04:30 PM', durationMins: 60, location: 'Old City, Jaipur', estCost: 0, notes: '', lat: 26.9173, lng: 75.8188, verified: true },
+          { id: 'raj-jai-26', category: 'Food and Cultural Experiences', name: 'Chokhi Dhani', visitTime: '06:30 PM', durationMins: 180, location: 'Tonk Road, Prahladpura (Outside Central Jaipur)', estCost: 0, notes: 'Located outside central Jaipur on Tonk Road.', lat: 26.7676, lng: 75.8361, verified: true, outsideCentralJaipur: true },
+          { id: 'raj-jai-27', category: 'Food and Cultural Experiences', name: 'Masala Chowk', visitTime: '07:00 PM', durationMins: 75, location: 'Ram Niwas Garden, Jaipur', estCost: 0, notes: '', lat: 26.9103, lng: 75.8206, verified: true },
+          { id: 'raj-jai-28', category: 'Food and Cultural Experiences', name: 'Raj Mandir Cinema', visitTime: '06:30 PM', durationMins: 150, location: 'Panch Batti, C Scheme, Jaipur', estCost: 0, notes: '', lat: 26.9154, lng: 75.8101, verified: true },
+          // Verified via Wikipedia, Monument Register & Geographic Registry (7 additional places)
+          { id: 'raj-jai-29', category: 'Forts and Heritage', name: 'Gaitore Royal Cenotaphs', visitTime: '10:00 AM', durationMins: 60, location: 'Brahmpuri, Jaipur', estCost: 0, notes: 'Royal marble cenotaphs of Jaipur rulers at the foothills of Nahargarh.', lat: 26.9430, lng: 75.8246, verified: true, source: 'Atlas Obscura / Monument Register' },
+          { id: 'raj-jai-31', category: 'Temples and Spiritual Places', name: 'Govind Dev Ji Temple', visitTime: '08:00 AM', durationMins: 45, location: 'City Palace Complex, Jaipur', estCost: 0, notes: 'Historic 18th-century Krishna temple inside the City Palace complex.', lat: 26.9288, lng: 75.8240, verified: true, source: 'Wikipedia' },
+          { id: 'raj-jai-32', category: 'Temples and Spiritual Places', name: 'Garh Ganesh Temple', visitTime: '08:30 AM', durationMins: 60, location: 'Aravalli Hills, Jaipur', estCost: 0, notes: 'Hilltop Ganesha temple overlooking Jaipur.', lat: 26.9450, lng: 75.8281, verified: true, source: 'Wikipedia' },
+          { id: 'raj-jai-33', category: 'Temples and Spiritual Places', name: 'Jagat Shiromani Temple', visitTime: '10:30 AM', durationMins: 45, location: 'Amer, Jaipur', estCost: 0, notes: 'Carved heritage temple near Amer Fort.', lat: 26.9889, lng: 75.8512, verified: true, source: 'Geographic Registry' },
+          { id: 'raj-jai-34', category: 'Temples and Spiritual Places', name: 'Sanghiji Jain Temple', visitTime: '10:00 AM', durationMins: 45, location: 'Sanganer (Outside Central Jaipur)', estCost: 0, notes: 'Ancient red sandstone Jain temple in Sanganer.', lat: 26.8150, lng: 75.7861, verified: true, outsideCentralJaipur: true, source: 'Wikipedia' },
+          { id: 'raj-jai-35', category: 'Gardens and Outdoor Attractions', name: 'Ram Niwas Garden', visitTime: '05:00 PM', durationMins: 60, location: 'Adarsh Nagar, Jaipur', estCost: 0, notes: 'Historic 19th-century public garden built in 1868.', lat: 26.9153, lng: 75.8187, verified: true, source: 'Wikipedia' },
+          { id: 'raj-jai-36', category: 'Gardens and Outdoor Attractions', name: 'Kanak Vrindavan Garden', visitTime: '04:30 PM', durationMins: 45, location: 'Amer Road, Jaipur', estCost: 0, notes: 'Valley garden at the foot of Nahargarh hill on the way to Amer Fort.', lat: 26.9636, lng: 75.8474, verified: true, source: 'Wikipedia' },
+          // Unverified specific places (omitted from map)
+          { id: 'raj-jai-30', category: 'Museums and Culture', name: 'Museum of Legacies', visitTime: '11:00 AM', durationMins: 60, location: 'Kishanpole Bazar, Jaipur', estCost: 0, notes: 'Coordinates unverified — omitted from map.', lat: null, lng: null, verified: false },
+          // Browseable experience categories (not single map stops)
+          { id: 'raj-jai-cat-1', category: 'Food and Cultural Experiences', name: 'Local cafés and rooftop restaurants', visitTime: 'Flexible', durationMins: 60, location: 'Jaipur, Rajasthan', estCost: 0, notes: 'Browseable experience category — select a specific venue to map.', lat: null, lng: null, verified: false, isCategoryOnly: true },
+          { id: 'raj-jai-cat-2', category: 'Food and Cultural Experiences', name: 'Rajasthani cooking workshops', visitTime: 'Flexible', durationMins: 120, location: 'Jaipur, Rajasthan', estCost: 0, notes: 'Browseable experience category — select a specific venue to map.', lat: null, lng: null, verified: false, isCategoryOnly: true }
         ]
       }
     };
@@ -1533,6 +1687,12 @@
       selectedPlaceIds: new Set(),
       selectedInterests: new Set(['heritage']),
       aiOptions: { option1: null, option2: null },
+      aiLoading: false,
+      aiError: null,
+      aiLoadedTripKey: null,
+      aiAttemptedTripKey: null,
+      aiCooldownUntil: 0,
+      aiCooldownTimer: null,
       selectedStopIndex: 0,
       customStops: []
     };
@@ -1674,9 +1834,274 @@
       showToast(`Saved "${routeLabel}" (${payloadItems.length} stop(s)) to your Jaipur trip!`);
     }
 
+    function getAiCacheKey(tripKey) {
+      const uid = state.userId;
+      if (!uid || !state.isAuthenticated) return null;
+      return `yatra_ai_opts:${uid}:${tripKey}`;
+    }
+
+    function readCachedAiOptions(tripKey) {
+      try {
+        const key = getAiCacheKey(tripKey);
+        if (!key) return null;
+        const raw = sessionStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && (parsed.option1 || parsed.option2)) return parsed;
+      } catch {}
+      return null;
+    }
+
+    function writeCachedAiOptions(tripKey, options) {
+      try {
+        const key = getAiCacheKey(tripKey);
+        if (!key) return;
+        sessionStorage.setItem(key, JSON.stringify({
+          option1: options.option1 || null,
+          option2: options.option2 || null
+        }));
+      } catch {}
+    }
+
+    function stopCooldownCountdown() {
+      if (plannerState.aiCooldownTimer) {
+        clearInterval(plannerState.aiCooldownTimer);
+        plannerState.aiCooldownTimer = null;
+      }
+    }
+
+    function formatWaitDuration(totalSeconds) {
+      const secs = Math.max(0, Math.ceil(Number(totalSeconds) || 0));
+      const mins = Math.floor(secs / 60);
+      const rem = secs % 60;
+      return mins > 0 ? `${mins}m ${rem}s` : `${rem}s`;
+    }
+
+    function startCooldownCountdown() {
+      stopCooldownCountdown();
+      const tick = () => {
+        const remaining = Math.max(0, Math.ceil((plannerState.aiCooldownUntil - Date.now()) / 1000));
+        const msgEl = document.getElementById('ai-error-msg-text');
+        const retryBtn = document.getElementById('btn-retry-ai-options');
+        if (remaining > 0) {
+          const waitLabel = formatWaitDuration(remaining);
+          if (msgEl) msgEl.textContent = `Please wait ${waitLabel} before retrying AI itinerary generation.`;
+          if (retryBtn) {
+            retryBtn.disabled = true;
+            retryBtn.textContent = `Retry in ${waitLabel}`;
+          }
+        } else {
+          stopCooldownCountdown();
+          if (msgEl && plannerState.aiError?.code === 'AI_RATE_LIMITED') {
+            msgEl.textContent = 'Cooldown finished. You can retry generating AI itinerary options now.';
+          }
+          if (retryBtn) {
+            retryBtn.disabled = false;
+            retryBtn.textContent = 'Retry AI Options';
+          }
+        }
+      };
+      tick();
+      if (plannerState.aiCooldownUntil > Date.now()) {
+        plannerState.aiCooldownTimer = setInterval(tick, 1000);
+      }
+    }
+
+    async function loadAiOptionsForActiveTrip(forceRefresh = false) {
+      const activeTrip = state.trips.find(t => t.id === state.activeTripId) || null;
+      if (!state.isAuthenticated || !state.userId) {
+        stopCooldownCountdown();
+        plannerState.aiOptions = { option1: null, option2: null };
+        plannerState.aiLoadedTripKey = null;
+        plannerState.aiAttemptedTripKey = null;
+        plannerState.aiError = {
+          code: 'AUTH_REQUIRED',
+          title: 'Sign in required',
+          message: 'Sign in to generate Option 1 / Route A and Option 2 / Route B with Google Gemini, or switch to Customize Your Own.'
+        };
+        renderOptionsAndComparison();
+        return;
+      }
+      if (!activeTrip) {
+        stopCooldownCountdown();
+        plannerState.aiOptions = { option1: null, option2: null };
+        plannerState.aiLoadedTripKey = null;
+        plannerState.aiAttemptedTripKey = null;
+        plannerState.aiError = {
+          code: 'NO_ACTIVE_TRIP',
+          title: 'No active trip selected',
+          message: 'Create or select a Jaipur trip in My Trips to load AI itinerary options.'
+        };
+        renderOptionsAndComparison();
+        return;
+      }
+      const isJaipurTrip =
+        activeTrip.theme === 'rajasthan' &&
+        (!Array.isArray(activeTrip.selectedPlaces) ||
+          activeTrip.selectedPlaces.length === 0 ||
+          (activeTrip.selectedPlaces.length === 1 && activeTrip.selectedPlaces[0] === 'jaipur'));
+      if (!isJaipurTrip) {
+        stopCooldownCountdown();
+        plannerState.aiOptions = { option1: null, option2: null };
+        plannerState.aiLoadedTripKey = null;
+        plannerState.aiError = {
+          code: 'AI_DESTINATION_UNSUPPORTED',
+          title: 'Jaipur trips only',
+          message: 'AI itinerary options currently support Jaipur trips. Switch to Customize Your Own for this destination.'
+        };
+        renderOptionsAndComparison();
+        return;
+      }
+      if (state.isOffline) {
+        plannerState.aiError = {
+          code: 'OFFLINE',
+          title: 'Offline Mode',
+          message: 'Generating AI itinerary options requires an internet connection. Use Customize Your Own offline.'
+        };
+        renderOptionsAndComparison();
+        return;
+      }
+
+      const tripKey = `${activeTrip.id}|${activeTrip.startDate || ''}|${activeTrip.endDate || ''}|${activeTrip.destination || ''}`;
+      if (!forceRefresh && plannerState.aiLoadedTripKey === tripKey && (plannerState.aiOptions.option1 || plannerState.aiOptions.option2)) {
+        return;
+      }
+
+      if (!forceRefresh) {
+        const cached = readCachedAiOptions(tripKey);
+        if (cached) {
+          plannerState.aiOptions.option1 = cached.option1 || null;
+          plannerState.aiOptions.option2 = cached.option2 || null;
+          plannerState.aiLoadedTripKey = tripKey;
+          plannerState.aiAttemptedTripKey = tripKey;
+          plannerState.aiError = null;
+          renderOptionsAndComparison();
+          renderMap();
+          return;
+        }
+        if (plannerState.aiAttemptedTripKey === tripKey && plannerState.aiError) {
+          renderOptionsAndComparison();
+          return;
+        }
+      }
+
+      if (plannerState.aiLoading) return;
+
+      if (Date.now() < plannerState.aiCooldownUntil) {
+        plannerState.aiError = {
+          code: 'AI_RATE_LIMITED',
+          title: 'Cooldown active',
+          message: `Please wait ${Math.ceil((plannerState.aiCooldownUntil - Date.now()) / 1000)} seconds between AI itinerary requests.`
+        };
+        renderOptionsAndComparison();
+        return;
+      }
+
+      plannerState.aiLoading = true;
+      plannerState.aiError = null;
+      plannerState.aiAttemptedTripKey = tripKey;
+      renderOptionsAndComparison();
+
+      let durationDays = 3;
+      if (activeTrip.startDate && activeTrip.endDate) {
+        const diff = Math.round((new Date(activeTrip.endDate) - new Date(activeTrip.startDate)) / 86_400_000) + 1;
+        if (Number.isFinite(diff) && diff >= 1) durationDays = Math.min(14, diff);
+      }
+
+      const clientController = typeof AbortController === 'function' ? new AbortController() : null;
+      const clientTimer = clientController ? setTimeout(() => clientController.abort(), 10_000) : null;
+
+      try {
+        const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(activeTrip.id)}/ai-itinerary`, {
+          method: 'POST',
+          signal: clientController ? clientController.signal : undefined,
+          body: JSON.stringify({
+            stateKey: 'rajasthan',
+            selectedPlaces: ['jaipur'],
+            durationDays
+          })
+        });
+        const opts = Array.isArray(res.options) ? res.options : [];
+        plannerState.aiOptions.option1 = opts[0] || null;
+        plannerState.aiOptions.option2 = opts[1] || null;
+        plannerState.aiLoadedTripKey = tripKey;
+        plannerState.aiError = null;
+        stopCooldownCountdown();
+        writeCachedAiOptions(tripKey, plannerState.aiOptions);
+      } catch (err) {
+        const isAbort = err?.name === 'AbortError';
+        const code = isAbort
+          ? 'GEMINI_TIMEOUT'
+          : (err?.code || (err instanceof TypeError ? 'NETWORK_ERROR' : 'GEMINI_ERROR'));
+        if (code === 'AI_RATE_LIMITED' && Number(err?.retryAfterSeconds) > 0) {
+          plannerState.aiCooldownUntil = Date.now() + (Number(err.retryAfterSeconds) * 1000);
+        } else if (code === 'AI_RATE_LIMITED' && (err?.message || '').includes('15 seconds')) {
+          plannerState.aiCooldownUntil = Date.now() + 15_000;
+        }
+        const titleMap = {
+          AI_RATE_LIMITED: 'Cooldown active',
+          GEMINI_QUOTA_EXCEEDED: 'Gemini free-tier quota reached',
+          GEMINI_TEMPORARILY_BUSY: 'Gemini is temporarily busy',
+          GEMINI_TIMEOUT: 'Generation timed out',
+          GEMINI_NOT_CONFIGURED: 'Gemini API key not configured',
+          GEMINI_INVALID_KEY: 'Gemini API key rejected',
+          GEMINI_MODEL_UNAVAILABLE: 'Gemini model unavailable',
+          GEMINI_BAD_REQUEST: 'Invalid AI request format',
+          GEMINI_INVALID_OUTPUT: 'Unexpected AI response',
+          GEMINI_NETWORK_ERROR: 'Network error reaching Gemini',
+          NETWORK_ERROR: 'Network connection failed'
+        };
+        plannerState.aiError = {
+          code,
+          title: titleMap[code] || 'Unable to load AI itinerary options',
+          message: isAbort
+            ? 'AI itinerary generation did not finish within 10 seconds. Please retry or use Customize Your Own.'
+            : (err?.message || 'Could not generate AI itinerary options. Please retry or use Customize Your Own.')
+        };
+      } finally {
+        if (clientTimer) clearTimeout(clientTimer);
+        plannerState.aiLoading = false;
+        renderOptionsAndComparison();
+        if (!plannerState.aiError) renderMap();
+      }
+    }
+
     function renderOptionsAndComparison() {
       optionsListEl.innerHTML = '';
-      compareGridEl.innerHTML = '';
+
+      if (plannerState.aiLoading) {
+        optionsListEl.innerHTML = `
+          <div class="empty-state-card" style="padding: var(--space-lg);" role="status" aria-live="polite">
+            <h3 class="empty-state-title">Generating Jaipur Itinerary Options…</h3>
+            <p class="empty-state-desc">
+              Creating <strong>Option 1 / Route A</strong> and <strong>Option 2 / Route B</strong> in one request from YatraSathi’s verified Jaipur places.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      if (plannerState.aiError) {
+        const canRetry = !['NO_ACTIVE_TRIP', 'AUTH_REQUIRED', 'AI_DESTINATION_UNSUPPORTED'].includes(plannerState.aiError.code);
+        const cooldownRemaining = Math.max(0, Math.ceil((plannerState.aiCooldownUntil - Date.now()) / 1000));
+        const isCooldown = plannerState.aiError.code === 'AI_RATE_LIMITED' && cooldownRemaining > 0;
+        optionsListEl.innerHTML = `
+          <div class="empty-state-card" style="padding: var(--space-lg);" role="status" aria-live="polite">
+            <h3 class="empty-state-title">${escapeHtmlAttr(plannerState.aiError.title || 'Unable to load AI itinerary options')}</h3>
+            <p class="empty-state-desc" id="ai-error-msg-text">${escapeHtmlAttr(plannerState.aiError.message)}</p>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 12px;">
+              ${canRetry ? `<button type="button" class="btn btn-primary" id="btn-retry-ai-options" ${isCooldown ? 'disabled' : ''}>${isCooldown ? `Retry in ${formatWaitDuration(cooldownRemaining)}` : 'Retry AI Options'}</button>` : ''}
+              <button type="button" class="btn btn-secondary" id="btn-fallback-customise">Customize Your Own</button>
+            </div>
+          </div>
+        `;
+        const retryBtn = document.getElementById('btn-retry-ai-options');
+        if (retryBtn) retryBtn.addEventListener('click', () => loadAiOptionsForActiveTrip(true));
+        const fallbackBtn = document.getElementById('btn-fallback-customise');
+        if (fallbackBtn) fallbackBtn.addEventListener('click', () => setPlanningMode('customise'));
+        if (isCooldown) startCooldownCountdown();
+        return;
+      }
 
       const opt1 = plannerState.aiOptions.option1;
       const opt2 = plannerState.aiOptions.option2;
@@ -1684,17 +2109,25 @@
       if (!opt1 && !opt2) {
         optionsListEl.innerHTML = `
           <div class="empty-state-card" style="padding: var(--space-lg);">
-            <h3 class="empty-state-title">No AI itinerary generated yet</h3>
+            <h3 class="empty-state-title">No AI itinerary loaded yet</h3>
             <p class="empty-state-desc">
-              Select your Jaipur places and trip details above, then click <strong>Generate Itinerary</strong> to get two AI-suggested options—or switch to <strong>Customize Your Own</strong> to build your route manually.
+              Select a Jaipur trip or click below to load AI-suggested options, or switch to <strong>Customize Your Own</strong>.
             </p>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 12px;">
+              <button type="button" class="btn btn-primary" id="btn-load-ai-options">Load AI Options</button>
+              <button type="button" class="btn btn-secondary" id="btn-fallback-customise">Customize Your Own</button>
+            </div>
           </div>
         `;
+        const loadBtn = document.getElementById('btn-load-ai-options');
+        if (loadBtn) loadBtn.addEventListener('click', () => loadAiOptionsForActiveTrip(true));
+        const fallbackBtn = document.getElementById('btn-fallback-customise');
+        if (fallbackBtn) fallbackBtn.addEventListener('click', () => setPlanningMode('customise'));
         return;
       }
 
       const activeOpt = plannerState.aiOptions[plannerState.mode] || opt1 || opt2;
-      [opt1, opt2].filter(Boolean).forEach(opt => {
+      [activeOpt].filter(Boolean).forEach(opt => {
         const isSelected = activeOpt && opt.id === activeOpt.id;
         const stopsHtml = (opt.items || []).map((st, idx) => `
           <li>
@@ -1708,12 +2141,13 @@
           </li>
         `).join('');
 
+        const optLabel = opt.id === 'option1' ? 'Option 1 / Route A' : opt.id === 'option2' ? 'Option 2 / Route B' : 'AI Suggestion';
         const card = document.createElement('article');
         card.className = `route-option-card${isSelected ? ' selected' : ''}`;
         card.innerHTML = `
           <div class="route-option-top">
             <h3 class="route-option-title">${escapeHtmlAttr(opt.title)}</h3>
-            <span class="route-recommended-badge">AI Suggestion</span>
+            <span class="route-recommended-badge">${optLabel}</span>
           </div>
           <p class="route-option-desc">${escapeHtmlAttr(opt.summary)}</p>
           <ul class="route-option-stops">${stopsHtml}</ul>
@@ -1737,24 +2171,6 @@
           saveStopsToActiveTrip(opt.items, opt.title);
         });
         optionsListEl.appendChild(card);
-
-        const comp = document.createElement('article');
-        comp.className = `route-compare-card${isSelected ? ' selected' : ''}`;
-        comp.innerHTML = `
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-            <strong style="font-size: 0.875rem;">${escapeHtmlAttr(opt.title)}</strong>
-            <span class="route-recommended-badge">AI</span>
-          </div>
-          <div class="route-compare-metrics">${(opt.items || []).length} stops • ${escapeHtmlAttr(opt.summary)}</div>
-          <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'} btn-save-compared" style="width: 100%; min-height: 40px; padding: 6px 12px; font-size: 0.8125rem;">
-            Select &amp; Save
-          </button>
-        `;
-        comp.querySelector('.btn-save-compared').addEventListener('click', function () {
-          setPlanningMode(opt.id);
-          saveStopsToActiveTrip(opt.items, opt.title);
-        });
-        compareGridEl.appendChild(comp);
       });
     }
 
@@ -1762,20 +2178,27 @@
       if (!customiseStopsEl) return;
       customiseStopsEl.innerHTML = '';
 
-      let totalKm = 0;
-      let totalMin = 0;
       plannerState.customStops.forEach((stop, idx) => {
+        let legText = 'Start';
         if (idx > 0) {
-          totalKm += stop.legKm || 5;
-          totalMin += stop.legMin || 15;
+          const prev = plannerState.customStops[idx - 1];
+          const hasBothCoords =
+            prev &&
+            Number.isFinite(prev.lat) &&
+            Number.isFinite(prev.lng) &&
+            Number.isFinite(stop.lat) &&
+            Number.isFinite(stop.lng);
+          legText = hasBothCoords
+            ? `Straight-line: ${formatStraightLineKm(haversineKm(prev.lat, prev.lng, stop.lat, stop.lng))} from #${idx}`
+            : 'Distance unavailable';
         }
         const li = document.createElement('li');
         li.className = 'customise-stop-item';
         li.innerHTML = `
           <div style="min-width: 0;">
-            <div style="font-weight: 800; font-size: 0.875rem;">${idx + 1}. ${stop.name}</div>
+            <div style="font-weight: 800; font-size: 0.875rem;">${idx + 1}. ${escapeHtmlAttr(stop.name)}</div>
             <div style="font-size: 0.75rem; color: var(--color-text-secondary);">
-              ${stop.visitTime}${idx > 0 ? ` • +${stop.legKm || 5} km (~${stop.legMin || 15} min est.)` : ' • Start'}
+              ${escapeHtmlAttr(stop.visitTime || 'Flexible')} • ${legText}
             </div>
           </div>
           <div class="customise-stop-actions">
@@ -1818,7 +2241,29 @@
     function populateCustomiseSelect() {
       if (!placeSelectEl) return;
       const places = getThemeCatalog().places;
-      placeSelectEl.innerHTML = places.map(p => `<option value="${p.id}">${p.name} (${p.visitTime})</option>`).join('');
+      const groups = new Map();
+      places.forEach(p => {
+        const cat = p.isCategoryOnly
+          ? 'Browseable Experience Categories (Not Single Map Stops)'
+          : !p.verified
+            ? 'Unverified Locations (Omitted from Map)'
+            : (p.category || 'Jaipur Attractions');
+        if (!groups.has(cat)) groups.set(cat, []);
+        groups.get(cat).push(p);
+      });
+      placeSelectEl.innerHTML = Array.from(groups.entries()).map(([groupLabel, items]) => {
+        const opts = items.map(p => {
+          const suffix = p.isCategoryOnly
+            ? ' [Experience Category]'
+            : !p.verified
+              ? ' [Unverified — no map pin]'
+              : p.outsideCentralJaipur
+                ? ' [Outside Central Jaipur]'
+                : '';
+          return `<option value="${p.id}">${escapeHtmlAttr(p.name)}${suffix}</option>`;
+        }).join('');
+        return `<optgroup label="${escapeHtmlAttr(groupLabel)}">${opts}</optgroup>`;
+      }).join('');
     }
 
     function setPlanningMode(mode) {
@@ -1842,6 +2287,7 @@
         if (customisePanelEl) customisePanelEl.hidden = true;
         window.__yatraRenderItineraryMap = renderMap;
         renderOptionsAndComparison();
+        loadAiOptionsForActiveTrip(false);
       }
 
       renderMap();
@@ -1917,13 +2363,136 @@
     window.__yatraRefreshItineraryPlanner = function (trip) {
       plannerState.themeKey = 'rajasthan';
       populateCustomiseSelect();
+      renderJaipurCatalogCards();
       setPlanningMode(plannerState.mode);
     };
+
+    function renderJaipurCatalogCards() {
+      const gridEl = document.getElementById('jaipur-catalog-grid');
+      if (!gridEl) return;
+
+      const seenIds = new Set();
+      const seenNames = new Set();
+      const uniquePlaces = [];
+      for (const p of getThemeCatalog().places) {
+        const normName = String(p.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!p.id || seenIds.has(p.id) || (normName && seenNames.has(normName))) continue;
+        seenIds.add(p.id);
+        if (normName) seenNames.add(normName);
+        uniquePlaces.push(p);
+      }
+
+      gridEl.innerHTML = uniquePlaces.map(p => `
+        <button type="button" class="jaipur-place-card" data-catalog-place-id="${escapeHtmlAttr(p.id)}" role="listitem">
+          <span class="jaipur-place-card-cat">${escapeHtmlAttr(p.category || 'Jaipur')}</span>
+          <span class="jaipur-place-card-title">${escapeHtmlAttr(p.name)}</span>
+        </button>
+      `).join('');
+
+      gridEl.querySelectorAll('[data-catalog-place-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-catalog-place-id');
+          const place = getPlaceById(pid);
+          if (place) openJaipurPlaceDetailModal(place, btn);
+        });
+      });
+    }
+
+    let lastCatalogTriggerEl = null;
+    let activeDetailPlace = null;
+
+    function closeJaipurPlaceDetailModal() {
+      const modal = document.getElementById('modal-jaipur-place-detail');
+      if (!modal) return;
+      modal.classList.remove('is-open');
+      modal.setAttribute('aria-hidden', 'true');
+      if (lastCatalogTriggerEl && typeof lastCatalogTriggerEl.focus === 'function') {
+        lastCatalogTriggerEl.focus();
+      }
+      lastCatalogTriggerEl = null;
+      activeDetailPlace = null;
+    }
+
+    function openJaipurPlaceDetailModal(place, triggerEl) {
+      const modal = document.getElementById('modal-jaipur-place-detail');
+      if (!modal) return;
+      lastCatalogTriggerEl = triggerEl || document.activeElement;
+      activeDetailPlace = place;
+
+      const catEl = document.getElementById('jaipur-detail-category');
+      const statusEl = document.getElementById('jaipur-detail-status');
+      const nameEl = document.getElementById('jaipur-detail-name');
+      const descEl = document.getElementById('jaipur-detail-desc');
+      const locEl = document.getElementById('jaipur-detail-location');
+      const coordsEl = document.getElementById('jaipur-detail-coords');
+      const sourceRow = document.getElementById('jaipur-detail-source-row');
+      const sourceEl = document.getElementById('jaipur-detail-source');
+      const addBtn = document.getElementById('btn-add-from-jaipur-detail');
+
+      const hasCoords = Number.isFinite(place.lat) && Number.isFinite(place.lng) && place.verified !== false;
+      if (catEl) catEl.textContent = place.category || 'Jaipur';
+      if (statusEl) {
+        statusEl.textContent = place.isCategoryOnly
+          ? 'Experience Category'
+          : hasCoords
+            ? 'Verified Map Pin'
+            : 'Unverified — no map pin';
+        statusEl.className = `ai-place-verified-pill ${hasCoords ? 'is-ok' : 'is-warn'}`;
+      }
+      if (nameEl) nameEl.textContent = place.name;
+      if (descEl) {
+        descEl.textContent = place.notes || `${place.name} in ${place.location || 'Jaipur, Rajasthan'}.`;
+      }
+      if (locEl) locEl.textContent = place.location || 'Jaipur, Rajasthan';
+      if (coordsEl) {
+        coordsEl.textContent = hasCoords
+          ? `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`
+          : 'Unverified — omitted from map pins';
+      }
+      if (sourceRow && sourceEl) {
+        if (place.source) {
+          sourceEl.textContent = place.source;
+          sourceRow.hidden = false;
+        } else {
+          sourceRow.hidden = true;
+        }
+      }
+      if (addBtn) {
+        addBtn.hidden = Boolean(place.isCategoryOnly);
+      }
+
+      modal.classList.add('is-open');
+      modal.setAttribute('aria-hidden', 'false');
+      const closeBtn = document.getElementById('btn-close-jaipur-detail');
+      if (closeBtn) closeBtn.focus();
+    }
+
+    const jaipurDetailModal = document.getElementById('modal-jaipur-place-detail');
+    if (jaipurDetailModal) {
+      document.getElementById('btn-close-jaipur-detail')?.addEventListener('click', closeJaipurPlaceDetailModal);
+      document.getElementById('btn-dismiss-jaipur-detail')?.addEventListener('click', closeJaipurPlaceDetailModal);
+      jaipurDetailModal.addEventListener('click', e => {
+        if (e.target === jaipurDetailModal) closeJaipurPlaceDetailModal();
+      });
+      jaipurDetailModal.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeJaipurPlaceDetailModal();
+      });
+      document.getElementById('btn-add-from-jaipur-detail')?.addEventListener('click', () => {
+        if (!activeDetailPlace) return;
+        const placeToAdd = activeDetailPlace;
+        plannerState.customStops.push(Object.assign({}, placeToAdd, { placeId: placeToAdd.id, legKm: 0, legMin: 0 }));
+        closeJaipurPlaceDetailModal();
+        setPlanningMode('customise');
+        showToast(`Added "${placeToAdd.name}" to Customize Your Own.`);
+      });
+    }
 
     window.__yatraRefreshItineraryPlanner(state.trips[0]);
 
     const aiPlacesGroup = document.getElementById('ai-jaipur-places-group');
     const aiInterestsGroup = document.getElementById('ai-interests-group');
+    const btnSuggestPlaces = document.getElementById('btn-suggest-jaipur-places');
+    const aiPlacesStatusEl = document.getElementById('ai-places-status');
     const btnAiGenerate = document.getElementById('btn-generate-ai-itinerary');
     const aiDurationEl = document.getElementById('ai-trip-duration');
     const aiPacingEl = document.getElementById('ai-trip-pacing');
@@ -1940,16 +2509,55 @@
       btnAiGenerate.disabled = !ready;
       if (aiStatusEl && !aiStatusEl.dataset.lockedMsg) {
         aiStatusEl.textContent = ready
-          ? `${plannerState.selectedPlaceIds.size} Jaipur place(s) selected. Click Generate Itinerary to request two AI options.`
-          : 'Select at least one Jaipur place, valid duration (1–14 days), pace, and interest to enable Generate Itinerary.';
+          ? `${plannerState.selectedPlaceIds.size} verified Jaipur place(s) selected. Click Generate Itinerary for Route A & Route B.`
+          : 'Select at least one verified Jaipur place, duration (1–14 days), pace, and interest to enable Generate Itinerary.';
         aiStatusEl.style.color = 'var(--color-text-muted)';
       }
     }
 
-    if (aiPlacesGroup) {
-      aiPlacesGroup.innerHTML = getThemeCatalog().places.map(p => (
-        `<button type="button" class="explore-vibe-chip" data-ai-place-id="${p.id}" aria-pressed="false">${escapeHtmlAttr(p.name)}</button>`
-      )).join('');
+    const JAIPUR_CATEGORY_MAP = {
+      'raj-jai-1': 'Heritage Stay',
+      'raj-jai-2': 'Palace & Observatory',
+      'raj-jai-3': 'Landmark & Bazaar',
+      'raj-jai-4': 'Hilltop Fort & Stepwell',
+      'raj-jai-5': 'Sunset Fort'
+    };
+
+    function getDefaultJaipurPlaceCards() {
+      return getThemeCatalog().places.map(p => ({
+        placeId: p.id,
+        name: p.name,
+        category: JAIPUR_CATEGORY_MAP[p.id] || 'Heritage',
+        description: p.notes || p.location,
+        verified: true
+      }));
+    }
+
+    function renderAiJaipurPlaces(placesList) {
+      if (!aiPlacesGroup) return;
+      const list = Array.isArray(placesList) && placesList.length ? placesList : getDefaultJaipurPlaceCards();
+      aiPlacesGroup.innerHTML = list.map(p => {
+        const isVerified = Boolean(p.verified && p.placeId);
+        const isSelected = isVerified && plannerState.selectedPlaceIds.has(p.placeId);
+        return `
+          <button
+            type="button"
+            class="ai-place-card${isSelected ? ' active' : ''}${isVerified ? '' : ' is-unverified'}"
+            ${isVerified ? `data-ai-place-id="${escapeHtmlAttr(p.placeId)}"` : 'disabled'}
+            aria-pressed="${isSelected ? 'true' : 'false'}"
+          >
+            <div class="ai-place-card-top">
+              <span class="ai-place-card-cat">${escapeHtmlAttr(p.category || 'Jaipur')}</span>
+              <span class="ai-place-verified-pill ${isVerified ? 'is-ok' : 'is-warn'}">
+                ${isVerified ? 'Verified Map Pin' : 'Unverified — omitted from map'}
+              </span>
+            </div>
+            <span class="ai-place-card-name">${escapeHtmlAttr(p.name)}</span>
+            ${p.description ? `<span class="ai-place-card-desc">${escapeHtmlAttr(p.description)}</span>` : ''}
+          </button>
+        `;
+      }).join('');
+
       aiPlacesGroup.querySelectorAll('[data-ai-place-id]').forEach(btn => {
         btn.addEventListener('click', () => {
           const pid = btn.getAttribute('data-ai-place-id');
@@ -1966,6 +2574,61 @@
           if (aiStatusEl) delete aiStatusEl.dataset.lockedMsg;
           updateGenerateButtonState();
         });
+      });
+    }
+
+    renderAiJaipurPlaces(getDefaultJaipurPlaceCards());
+
+    if (btnSuggestPlaces) {
+      btnSuggestPlaces.addEventListener('click', async function () {
+        if (!state.isAuthenticated) {
+          if (aiPlacesStatusEl) {
+            aiPlacesStatusEl.textContent = 'Sign in to fetch Gemini place suggestions. You can still select from YatraSathi’s verified Jaipur places below.';
+            aiPlacesStatusEl.style.color = 'var(--color-state-error)';
+          }
+          return;
+        }
+        if (state.isOffline) {
+          if (aiPlacesStatusEl) {
+            aiPlacesStatusEl.textContent = 'Offline Mode: Using YatraSathi’s stored verified Jaipur places.';
+            aiPlacesStatusEl.style.color = 'var(--color-state-error)';
+          }
+          return;
+        }
+
+        btnSuggestPlaces.disabled = true;
+        if (aiPlacesStatusEl) {
+          aiPlacesStatusEl.textContent = 'Fetching Jaipur place suggestions from Google Gemini...';
+          aiPlacesStatusEl.style.color = 'var(--color-text-secondary)';
+        }
+
+        try {
+          const res = await apiFetch('/api/workspace/jaipur/places', {
+            method: 'POST',
+            body: JSON.stringify({
+              interests: Array.from(plannerState.selectedInterests)
+            })
+          });
+          const suggested = Array.isArray(res.places) ? res.places : [];
+          if (suggested.length > 0) {
+            renderAiJaipurPlaces(suggested);
+            updateGenerateButtonState();
+          }
+          if (aiPlacesStatusEl) {
+            const unverifiedNote = res.unverifiedCount > 0
+              ? ` ${res.unverifiedCount} unverified suggestion(s) are flagged and omitted from map pins.`
+              : '';
+            aiPlacesStatusEl.textContent = `Loaded ${res.verifiedCount || 0} verified Jaipur place(s) from Gemini (${res.model || 'gemini-2.5-flash'}).${unverifiedNote}`;
+            aiPlacesStatusEl.style.color = 'var(--color-brand-teal)';
+          }
+        } catch (err) {
+          if (aiPlacesStatusEl) {
+            aiPlacesStatusEl.textContent = `${err.message || 'Could not fetch Gemini place suggestions.'} Your selections are preserved — use the verified Jaipur places below or Customize Your Own.`;
+            aiPlacesStatusEl.style.color = 'var(--color-state-error)';
+          }
+        } finally {
+          btnSuggestPlaces.disabled = false;
+        }
       });
     }
 
@@ -2973,19 +3636,26 @@
         `;
         detailContentEl.querySelector('.btn-jump-itinerary').addEventListener('click', () => switchSection('itinerary-builder'));
       } else if (myTripsState.detailTab === 'bookings') {
-        const bookingCards = Array.from(document.querySelectorAll('#bookings-container .booking-card'));
-        const listHtml = bookingCards.slice(0, 3).map(el => `
-          <div style="padding: 8px 12px; background: var(--color-surface-muted); border-radius: var(--radius-sm); display: flex; justify-content: space-between; gap: 8px;">
-            <span><strong>${el.querySelector('.booking-provider')?.textContent || 'Booking Note'}</strong></span>
-            <span style="font-size: 0.8125rem; font-weight: 700;">${el.querySelector('.booking-amount')?.textContent || ''}</span>
-          </div>
-        `).join('');
+        let flightBookings = [];
+        try {
+          flightBookings = JSON.parse(localStorage.getItem('yatra_flight_bookings_v1') || '[]');
+        } catch (_) {
+          flightBookings = [];
+        }
+        const listHtml = flightBookings.slice(0, 3).map(b => {
+          const fl = (b.flights && b.flights[0]) || {};
+          return `
+            <div style="padding: 8px 12px; background: var(--color-surface-muted); border-radius: var(--radius-sm); display: flex; justify-content: space-between; gap: 8px;">
+              <span><strong>${fl.from || ''} → ${fl.to || ''} (${b.pnr || ''})</strong></span>
+              <span style="font-size: 0.8125rem; font-weight: 700;">${b.status || 'Confirmed'}</span>
+            </div>
+          `;
+        }).join('');
         detailContentEl.innerHTML = `
-          <p style="font-size: 0.75rem; color: var(--color-text-secondary); margin-bottom: 8px;">Personal reference notes only — YatraSathi does not make or confirm external bookings.</p>
           <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
-            ${listHtml || '<p style="font-size: 0.875rem; color: var(--color-text-secondary);">No booking notes recorded yet.</p>'}
+            ${listHtml || '<p style="font-size: 0.875rem; color: var(--color-text-secondary);">No bookings yet.</p>'}
           </div>
-          <button type="button" class="btn btn-secondary btn-jump-bookings" style="min-height: 40px; font-size: 0.8125rem;">Manage Booking Notes →</button>
+          <button type="button" class="btn btn-secondary btn-jump-bookings" style="min-height: 40px; font-size: 0.8125rem;">Open Bookings →</button>
         `;
         detailContentEl.querySelector('.btn-jump-bookings').addEventListener('click', () => switchSection('bookings'));
       } else {
@@ -4332,9 +5002,15 @@
       const activitiesCount = isEmptySim
         ? 0
         : (state.isAuthenticated ? (state.itineraryItems || []).length : document.querySelectorAll('#activities-container .activity-card').length);
+      let storedFlightCount = 0;
+      try {
+        storedFlightCount = JSON.parse(localStorage.getItem('yatra_flight_bookings_v1') || '[]').length;
+      } catch (_) {
+        storedFlightCount = 0;
+      }
       const bookingsCount = isEmptySim
         ? 0
-        : (state.isAuthenticated ? (state.bookingNotes || []).length : document.querySelectorAll('#bookings-container .booking-card').length);
+        : (state.isAuthenticated ? Math.max((state.bookingNotes || []).length, storedFlightCount) : storedFlightCount);
       const expensesCount = isEmptySim
         ? 0
         : (state.isAuthenticated && typeof window.__yatraGetExpensesCount === 'function'
@@ -5005,6 +5681,40 @@
     renderReviewsFeed();
   }
 
+  function loadAndMountBookings(initialTab) {
+    const rootEl = document.getElementById('bookings-flight-root');
+    if (!rootEl) return;
+    if (!document.getElementById('yatra-booking-css')) {
+      const link = document.createElement('link');
+      link.id = 'yatra-booking-css';
+      link.rel = 'stylesheet';
+      link.href = new URL('booking/booking.css', window.location.href).href;
+      document.head.appendChild(link);
+    }
+    const bookingJsUrl = new URL('booking/booking.js', window.location.href).href;
+    import(bookingJsUrl)
+      .then(mod => {
+        if (!mod || typeof mod.initBookingsModule !== 'function') {
+          throw new Error('Bookings module did not export initBookingsModule');
+        }
+        mod.initBookingsModule(rootEl, { switchSection, initialTab });
+      })
+      .catch(err => {
+        console.error('Failed to load Bookings module:', err);
+        rootEl.innerHTML = `
+          <div class="error-alert-box" role="alert" style="margin: var(--space-md) 0;">
+            <strong>Unable to load Flight Bookings</strong>
+            <p style="margin: 6px 0 12px;">${String(err && err.message ? err.message : 'Module initialization error')}</p>
+            <button type="button" class="btn btn-primary" id="btn-retry-bookings">Retry</button>
+          </div>
+        `;
+        const retryBtn = document.getElementById('btn-retry-bookings');
+        if (retryBtn) {
+          retryBtn.addEventListener('click', () => loadAndMountBookings(initialTab));
+        }
+      });
+  }
+
   // --- 18. App Bootstrapping ---
   document.addEventListener('DOMContentLoaded', function () {
     initNavigation();
@@ -5018,12 +5728,25 @@
     initExploreIndiaExplorer();
     initMyTripsManager();
     initMapsAndRoutesSection();
-    initBookingsCatalogue();
     initExpensesLedger();
     initAchievementsTracker();
     initProfileSettings();
     initTripReviews();
     syncActiveTripUI(state.activeTripId);
     if (typeof window.__yatraRenderDashboard === 'function') window.__yatraRenderDashboard();
+    const btnDashNextFlight = document.getElementById('btn-dash-next-flight');
+    if (btnDashNextFlight) {
+      btnDashNextFlight.addEventListener('click', () => {
+        switchSection('bookings');
+        loadAndMountBookings('my-trips');
+      });
+    }
+    import(new URL('booking/booking.js', window.location.href).href)
+      .then(m => m.renderNextFlightCard && m.renderNextFlightCard())
+      .catch(() => {});
+    const hashSection = (window.location.hash || '').replace('#', '').split('/')[0].trim();
+    if (hashSection && !COMING_SOON_SECTIONS.has(hashSection) && document.getElementById(`section-${hashSection}`)) {
+      switchSection(hashSection);
+    }
   });
 })();

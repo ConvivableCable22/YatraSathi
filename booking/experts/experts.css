@@ -1,0 +1,161 @@
+/* ==========================================================================
+   YatraSathi Local Experts Module — Native Token Styles
+   ========================================================================== */
+
+.ye-trust-banner {
+  background: var(--color-brand-teal-light);
+  border: 1.5px solid var(--color-brand-teal);
+  border-radius: var(--radius-md);
+  padding: 10px 14px;
+  font-size: 0.875rem;
+  color: var(--color-brand-ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ye-search-bar {
+  background: var(--color-surface-card);
+  border: 2px solid var(--color-brand-ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sticker);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.ye-search-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.ye-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ye-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-md);
+}
+
+.ye-card {
+  background: var(--color-surface-card);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ye-card:hover {
+  border-color: var(--color-brand-ink);
+  box-shadow: var(--shadow-sm);
+}
+
+.ye-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ye-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--color-brand-ink);
+  color: var(--color-brand-saffron);
+  font-family: var(--font-display);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ye-heart-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-border-default);
+  background: var(--color-surface-default);
+  color: var(--color-text-secondary);
+  font-size: 1.125rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ye-heart-btn.saved {
+  border-color: var(--color-brand-coral);
+  background: var(--color-brand-coral-light);
+  color: var(--color-brand-coral);
+}
+
+.ye-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ye-badge-verified {
+  background: var(--color-state-success-bg);
+  color: var(--color-state-success);
+}
+
+.ye-badge-top {
+  background: var(--color-brand-saffron);
+  color: var(--color-brand-ink);
+}
+
+.ye-quotes-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-md);
+}
+
+.ye-chat-box {
+  background: var(--color-surface-muted);
+  border: 1.5px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.ye-msg {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.875rem;
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.ye-msg.system {
+  background: var(--color-brand-teal-light);
+  border-color: var(--color-brand-teal);
+  font-size: 0.8125rem;
+}
+
+.ye-msg.traveler {
+  background: var(--color-brand-paper);
+  border-color: var(--color-brand-ink);
+}
+
+@media (max-width: 960px) {
+  .ye-search-row {
+    grid-template-columns: 1fr;
+  }
+}

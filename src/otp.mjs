@@ -69,7 +69,10 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+let cachedLogoAttachment = null;
+
 async function loadInlineLogoAttachment(env) {
+  if (cachedLogoAttachment) return cachedLogoAttachment;
   if (!env || !env.ASSETS || typeof env.ASSETS.fetch !== 'function') return null;
   try {
     const resp = await env.ASSETS.fetch(new Request('https://assets.local/assets/brand/yatrasathi-wordmark-dark.png'));
@@ -79,12 +82,13 @@ async function loadInlineLogoAttachment(env) {
     for (let i = 0; i < bytes.length; i++) {
       bin += String.fromCharCode(bytes[i]);
     }
-    return {
+    cachedLogoAttachment = {
       cid: 'yatrasathi-logo',
       contentType: 'image/png',
       filename: 'yatrasathi-logo.png',
       base64: btoa(bin)
     };
+    return cachedLogoAttachment;
   } catch {
     return null;
   }
@@ -122,8 +126,8 @@ function buildOtpEmailContent({ name, otp, isResend = false, hasLogoImage = fals
           <tr>
             <td style="background-color:#0B3B24;padding:18px 24px;border-bottom:4px solid #EA8C00;">
               ${hasLogoImage
-                ? '<img src="cid:yatrasathi-logo" alt="YatraSathi - Raaste naye, saath apna" width="220" style="display:block;border:0;height:auto;max-width:100%;">'
-                : '<div style="font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1;"><span style="color:#FBF8EE;">Yatra</span><span style="color:#EA8C00;">Sathi</span></div><div style="font-size:12px;font-style:italic;color:#D8E8DF;margin-top:4px;">Raaste naye, saath apna</div>'}
+      ? '<img src="cid:yatrasathi-logo" alt="YatraSathi - Raaste naye, saath apna" width="220" style="display:block;border:0;height:auto;max-width:100%;">'
+      : '<div style="font-size:24px;font-weight:800;letter-spacing:-0.5px;line-height:1.1;"><span style="color:#FBF8EE;">Yatra</span><span style="color:#EA8C00;">Sathi</span></div><div style="font-size:12px;font-style:italic;color:#D8E8DF;margin-top:4px;">Raaste naye, saath apna</div>'}
             </td>
           </tr>
           <tr>
@@ -211,7 +215,8 @@ function buildChallengeCookie(challengeId, isHttps, maxAgeSec = 300) {
   return `${CHALLENGE_COOKIE_NAME}=${encodeURIComponent(challengeId)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSec}${isHttps ? '; Secure' : ''}`;
 }
 
-export async function interceptGoogleOAuthCallback(request, env, authHandlerResp) {
+export async function interceptGoogleOAuthCallback(request, env, authHandlerResp, deps = {}) {
+  const tStart = Date.now();
   if (!authHandlerResp || authHandlerResp.status < 300 || authHandlerResp.status >= 400) {
     return authHandlerResp;
   }
@@ -228,6 +233,7 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
   }
 
   // Immediately read and revoke the temporary Better Auth session before any cookie reaches the browser
+  const tLookup0 = Date.now();
   const sessionRow = await env.DB
     .prepare(
       `SELECT s.userId, u.email, u.name, u.emailVerified
@@ -237,13 +243,14 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
     )
     .bind(sessionToken)
     .first();
-
-  await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
+  const sessionLookupMs = Date.now() - tLookup0;
 
   const url = new URL(request.url);
   const isHttps = url.protocol === 'https:';
 
   if (!sessionRow || !sessionRow.email || Number(sessionRow.emailVerified) !== 1) {
+    await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
+    console.log('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, unverified: true, totalMs: Date.now() - tStart }));
     return new Response(null, {
       status: 302,
       headers: { Location: '/index.html?error=email_not_verified', 'Cache-Control': 'no-store' }
@@ -251,6 +258,35 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
   }
 
   const now = Date.now();
+  const tCleanup0 = Date.now();
+  const [, existingPending] = await Promise.all([
+    env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run(),
+    env.DB
+      .prepare(
+        `SELECT id, expires_at
+         FROM google_otp_challenges
+         WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL AND resend_after > ? AND expires_at > ?
+         ORDER BY created_at DESC
+         LIMIT 1`
+      )
+      .bind(sessionRow.userId, now, now)
+      .first()
+  ]);
+  const dedupeAndCleanupMs = Date.now() - tCleanup0;
+
+  if (existingPending) {
+    const remainingSec = Math.max(1, Math.ceil((Number(existingPending.expires_at) - now) / 1000));
+    console.log('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, dedupeAndCleanupMs, deduped: true, totalMs: Date.now() - tStart }));
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: '/index.html?otp=required',
+        'Set-Cookie': buildChallengeCookie(existingPending.id, isHttps, remainingSec),
+        'Cache-Control': 'no-store'
+      }
+    });
+  }
+
   const challengeId = crypto.randomUUID();
   const otp = generateSixDigitOtp();
   const otpHash = await computeOtpHash(env.BETTER_AUTH_SECRET, challengeId, otp);
@@ -258,19 +294,25 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
   const expiresAt = now + OTP_TTL_MS;
   const resendAfter = now + OTP_RESEND_COOLDOWN_MS;
 
-  // Revoke any prior pending challenges for this user
-  await env.DB.batch([
-    env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`).bind(now, sessionRow.userId),
-    env.DB.prepare(
-      `INSERT INTO google_otp_challenges (id, user_id, masked_email, otp_hash, attempts, expires_at, resend_after, created_at)
-       VALUES (?, ?, ?, ?, 0, ?, ?, ?)`
-    ).bind(challengeId, sessionRow.userId, maskedEmail, otpHash, expiresAt, resendAfter, now)
+  // Revoke prior challenges, insert new challenge, and load inline logo in parallel
+  const tBatch0 = Date.now();
+  const [, logoAttachment] = await Promise.all([
+    env.DB.batch([
+      env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`).bind(now, sessionRow.userId),
+      env.DB.prepare(
+        `INSERT INTO google_otp_challenges (id, user_id, masked_email, otp_hash, attempts, expires_at, resend_after, created_at)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?)`
+      ).bind(challengeId, sessionRow.userId, maskedEmail, otpHash, expiresAt, resendAfter, now)
+    ]),
+    loadInlineLogoAttachment(env)
   ]);
+  const dbBatchAndLogoMs = Date.now() - tBatch0;
 
+  const tEmail0 = Date.now();
   try {
-    const logoAttachment = await loadInlineLogoAttachment(env);
     const emailContent = buildOtpEmailContent({ name: sessionRow.name, otp, isResend: false, hasLogoImage: Boolean(logoAttachment) });
-    await sendTransactionalEmailDirect(
+    const sendFn = deps.sendEmail || sendTransactionalEmailDirect;
+    await sendFn(
       {
         to: sessionRow.email,
         subject: emailContent.subject,
@@ -280,13 +322,18 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
       },
       env
     );
-  } catch {
+  } catch (err) {
+    const emailSendMs = Date.now() - tEmail0;
+    const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
     await env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(Date.now(), challengeId).run();
+    console.warn('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, dedupeAndCleanupMs, dbBatchAndLogoMs, emailSendMs, emailErrorCode: err?.code || 'EMAIL_FAILED', totalMs: Date.now() - tStart }));
     return new Response(null, {
       status: 302,
-      headers: { Location: '/index.html?error=otp_email_unavailable', 'Cache-Control': 'no-store' }
+      headers: { Location: `/index.html?error=${isTimeout ? 'otp_email_timeout' : 'otp_email_unavailable'}`, 'Cache-Control': 'no-store' }
     });
   }
+  const emailSendMs = Date.now() - tEmail0;
+  console.log('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, dedupeAndCleanupMs, dbBatchAndLogoMs, emailSendMs, deduped: false, totalMs: Date.now() - tStart }));
 
   return new Response(null, {
     status: 302,
@@ -350,16 +397,18 @@ export async function handleGoogleOtpRequest(request, env) {
     const otpHash = await computeOtpHash(env.BETTER_AUTH_SECRET, newChallengeId, otp);
     const maskedEmail = maskEmail(row.email);
 
-    await env.DB.batch([
-      env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(now, row.id),
-      env.DB.prepare(
-        `INSERT INTO google_otp_challenges (id, user_id, masked_email, otp_hash, attempts, expires_at, resend_after, created_at)
-         VALUES (?, ?, ?, ?, 0, ?, ?, ?)`
-      ).bind(newChallengeId, row.user_id, maskedEmail, otpHash, now + OTP_TTL_MS, now + OTP_RESEND_COOLDOWN_MS, now)
+    const [, logoAttachment] = await Promise.all([
+      env.DB.batch([
+        env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(now, row.id),
+        env.DB.prepare(
+          `INSERT INTO google_otp_challenges (id, user_id, masked_email, otp_hash, attempts, expires_at, resend_after, created_at)
+           VALUES (?, ?, ?, ?, 0, ?, ?, ?)`
+        ).bind(newChallengeId, row.user_id, maskedEmail, otpHash, now + OTP_TTL_MS, now + OTP_RESEND_COOLDOWN_MS, now)
+      ]),
+      loadInlineLogoAttachment(env)
     ]);
 
     try {
-      const logoAttachment = await loadInlineLogoAttachment(env);
       const emailContent = buildOtpEmailContent({ name: row.name, otp, isResend: true, hasLogoImage: Boolean(logoAttachment) });
       await sendTransactionalEmailDirect(
         {
@@ -371,13 +420,16 @@ export async function handleGoogleOtpRequest(request, env) {
         },
         env
       );
-    } catch {
+    } catch (err) {
+      const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
       await env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(Date.now(), newChallengeId).run();
       return jsonResponse({
         ok: false,
-        code: 'OTP_EMAIL_UNAVAILABLE',
-        message: 'OTP email delivery is unavailable because no email sender is configured on the Worker.'
-      }, 503);
+        code: isTimeout ? 'OTP_EMAIL_TIMEOUT' : 'OTP_EMAIL_UNAVAILABLE',
+        message: isTimeout
+          ? 'OTP email delivery timed out. Please try resending in a moment.'
+          : 'OTP email delivery is unavailable because no email sender is configured on the Worker.'
+      }, isTimeout ? 504 : 503);
     }
 
     return jsonResponse(

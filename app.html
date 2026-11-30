@@ -86,10 +86,9 @@
             </button>
           </li>
           <li>
-            <button class="sidebar-nav-item" data-section="bookings" data-coming-soon="true" type="button" disabled aria-disabled="true">
+            <button class="sidebar-nav-item" data-section="bookings" type="button">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
               <span>Bookings</span>
-              <span class="sidebar-coming-soon">Coming soon</span>
             </button>
           </li>
           <li>
@@ -351,6 +350,16 @@
                 </div>
               </div>
 
+              <div class="widget-card" id="dash-next-flight-card">
+                <div class="dash-card-header">
+                  <h2 class="widget-title" style="margin-bottom: 0;">Next Flight</h2>
+                  <button class="dash-link-btn" id="btn-dash-next-flight" type="button">View trip →</button>
+                </div>
+                <div id="dash-next-flight-body">
+                  <p style="font-size: 0.875rem; color: var(--color-text-secondary); margin: 0;">No upcoming flight booked yet. Search India-first fares in Bookings.</p>
+                </div>
+              </div>
+
               <div class="widget-card">
                 <div class="dash-card-header">
                   <h2 class="widget-title" style="margin-bottom: 0;">Recent Activity</h2>
@@ -555,21 +564,6 @@
             <span><strong>Saved Trip Blueprints:</strong> Select any trip below to inspect its itinerary, booking notes, and expenses, or archive trips to preserve their financial history.</span>
           </div>
 
-          <!-- Trips Grid List (Rendered dynamically from saved trip data) -->
-          <div class="trips-list-grid" id="trips-container" aria-live="polite"></div>
-
-          <!-- Empty State (Shown when empty simulator is activated or no trips match filter) -->
-          <div id="dashboard-empty-state" class="empty-state-card" style="display: none;">
-            <div class="empty-state-icon">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon><line x1="9" y1="3" x2="9" y2="18"></line><line x1="15" y1="6" x2="15" y2="21"></line></svg>
-            </div>
-            <h3 class="empty-state-title" id="trips-empty-title">No trips match this view</h3>
-            <p class="empty-state-desc" id="trips-empty-desc">
-              Your planning canvas is fresh. Pick an Indian destination or start with basic dates to build your personalized itinerary.
-            </p>
-            <button class="btn btn-primary" id="btn-empty-create-trip" type="button">Create Your First Trip</button>
-          </div>
-
           <!-- Selected Trip Details Panel -->
           <div id="my-trip-detail-panel" class="trip-detail-panel" aria-live="polite" style="display: none;">
             <div class="trip-detail-header">
@@ -629,100 +623,92 @@
               <!-- Populated dynamically by js/planner.js -->
             </div>
           </div>
+
+          <!-- Trips Grid List (Rendered dynamically from saved trip data) -->
+          <div class="trips-list-grid" id="trips-container" aria-live="polite"></div>
+
+          <!-- Empty State (Shown when empty simulator is activated or no trips match filter) -->
+          <div id="dashboard-empty-state" class="empty-state-card" style="display: none;">
+            <div class="empty-state-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon><line x1="9" y1="3" x2="9" y2="18"></line><line x1="15" y1="6" x2="15" y2="21"></line></svg>
+            </div>
+            <h3 class="empty-state-title" id="trips-empty-title">No trips match this view</h3>
+            <p class="empty-state-desc" id="trips-empty-desc">
+              Your planning canvas is fresh. Pick an Indian destination or start with basic dates to build your personalized itinerary.
+            </p>
+            <button class="btn btn-primary" id="btn-empty-create-trip" type="button">Create Your First Trip</button>
+          </div>
         </section>
 
         <!-- =========================================================================
              SECTION 3: ITINERARY BUILDER
              ========================================================================= -->
         <section id="section-itinerary-builder" class="app-section" aria-labelledby="heading-itinerary">
-          <div class="section-header-row">
-            <div>
-              <span class="section-label">Day-by-Day Journey Planner</span>
-              <h1 id="heading-itinerary" class="section-main-heading">Itinerary Builder</h1>
-              <p class="section-subtitle" id="itinerary-trip-subtitle">
-                Select or create a trip (starting with <strong id="itinerary-active-trip-name">Jaipur</strong>) to build your day-by-day itinerary.
-              </p>
-            </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <button class="btn btn-primary btn-action-add-item" type="button">
-                + Add Activity
+          <!-- Trip Header -->
+          <div class="itinerary-trip-header">
+            <div class="itinerary-trip-header-main">
+              <button class="btn btn-secondary itinerary-back-btn" id="btn-itinerary-back" type="button" aria-label="Back to My Trips">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+                <span>Back</span>
               </button>
-            </div>
-          </div>
-
-          <!-- Gemini AI Jaipur Itinerary Generator (Free Tier, Non-PII) -->
-          <div class="widget-card" id="ai-itinerary-card" style="margin-bottom: var(--space-lg); padding: 18px 20px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <strong style="font-size: 0.95rem;">Plan Your Jaipur Itinerary (Google Gemini)</strong>
-                <span class="badge badge-teal" style="font-size: 0.6875rem;">Free Tier</span>
-              </div>
-              <span style="font-size: 0.75rem; color: var(--color-text-muted);">Nothing is generated until you click Generate Itinerary</span>
-            </div>
-            <p style="font-size: 0.78rem; color: var(--color-text-secondary); margin: 0 0 12px; line-height: 1.45;">
-              Select one or more Jaipur places and enter your trip details below. Only your selected Jaipur places, duration, pace, and interests are sent to Google Gemini—never your name, email, bookings, or expenses. AI itineraries are suggestions only, not verified live directions, travel times, opening hours, availability, or prices.
-            </p>
-
-            <div class="modal-form-group" style="margin-bottom: 12px;">
-              <span class="modal-label" id="ai-jaipur-places-label" style="font-size: 0.78rem;">1. Select Jaipur Places (1 or more) *</span>
-              <div class="explore-vibe-chips" id="ai-jaipur-places-group" role="group" aria-labelledby="ai-jaipur-places-label"></div>
-            </div>
-
-            <div style="display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px;">
-              <div>
-                <label class="modal-label" for="ai-trip-duration" style="font-size: 0.75rem; margin-bottom: 4px;">Duration (Days) *</label>
-                <input id="ai-trip-duration" type="number" class="modal-input" value="3" min="1" max="14" required style="width: 84px; min-height: 40px; padding: 6px 10px;">
-              </div>
-              <div>
-                <label class="modal-label" for="ai-trip-pacing" style="font-size: 0.75rem; margin-bottom: 4px;">Preferred Pace *</label>
-                <select id="ai-trip-pacing" class="modal-input" required style="min-height: 40px; padding: 6px 10px;">
-                  <option value="relaxed">Relaxed</option>
-                  <option value="active">Active</option>
-                  <option value="slow">Slow</option>
-                </select>
-              </div>
-              <div style="flex: 1 1 240px;">
-                <span class="modal-label" id="ai-interests-label" style="font-size: 0.75rem; margin-bottom: 4px;">Interests (1 or more) *</span>
-                <div class="explore-vibe-chips" id="ai-interests-group" role="group" aria-labelledby="ai-interests-label">
-                  <button type="button" class="explore-vibe-chip active" data-interest="heritage" aria-pressed="true">Heritage</button>
-                  <button type="button" class="explore-vibe-chip" data-interest="forts" aria-pressed="false">Forts &amp; Palaces</button>
-                  <button type="button" class="explore-vibe-chip" data-interest="food" aria-pressed="false">Markets &amp; Food</button>
-                  <button type="button" class="explore-vibe-chip" data-interest="sunset" aria-pressed="false">Sunset Views</button>
+              <div class="itinerary-trip-title-wrap">
+                <h1 id="heading-itinerary" class="itinerary-trip-title">
+                  <span id="itinerary-active-trip-name">Jaipur Itinerary Builder</span>
+                </h1>
+                <div class="itinerary-trip-meta-row" id="itinerary-trip-meta" aria-live="polite">
+                  <span id="itinerary-trip-subtitle">Select or create a trip to build your Jaipur itinerary.</span>
                 </div>
               </div>
-              <button class="btn btn-primary" id="btn-generate-ai-itinerary" type="button" disabled style="min-height: 40px; padding: 8px 18px;">
-                Generate Itinerary
-              </button>
             </div>
-            <div id="ai-itinerary-status" role="status" aria-live="polite" style="font-size: 0.8125rem; margin-top: 6px;">Select at least one Jaipur place to enable Generate Itinerary, or switch to Customize Your Own below.</div>
           </div>
 
-          <!-- Planning Modes, Route Options, Linked Map & Comparison -->
-          <div class="itinerary-planner-shell" id="itinerary-planner-shell">
-            <div class="itinerary-modes-header">
-              <div>
-                <h2 class="itinerary-sub-heading">Itinerary Choices</h2>
-                <p class="itinerary-sub-caption">Compare two AI-suggested Jaipur plans or build your own in Customize Your Own. Map lines are illustrative only.</p>
-              </div>
-              <div class="planning-mode-tabs" role="tablist" aria-label="Itinerary planning mode">
-                <button class="planning-mode-btn active" id="mode-btn-ai" data-plan-mode="option1" role="tab" aria-selected="true" type="button">
-                  <span class="mode-title">Option 1</span>
-                  <span class="mode-desc">AI Suggestion</span>
-                </button>
-                <button class="planning-mode-btn" id="mode-btn-fast" data-plan-mode="option2" role="tab" aria-selected="false" type="button">
-                  <span class="mode-title">Option 2</span>
-                  <span class="mode-desc">Alternative AI Pace</span>
-                </button>
-                <button class="planning-mode-btn" id="mode-btn-customise" data-plan-mode="customise" role="tab" aria-selected="false" type="button">
-                  <span class="mode-title">Customize Your Own</span>
-                  <span class="mode-desc">Manual stop order</span>
-                </button>
-              </div>
-            </div>
+          <!-- Compact Supported Planning Progress -->
+          <nav class="itinerary-progress-bar" aria-label="Itinerary planning progress">
+            <ol class="itinerary-progress-list" id="itinerary-progress-list">
+              <li class="itinerary-progress-step is-done" data-step="trip">
+                <span class="progress-step-num" aria-hidden="true">1</span>
+                <span class="progress-step-label">Select Trip</span>
+              </li>
+              <li class="itinerary-progress-connector" aria-hidden="true"></li>
+              <li class="itinerary-progress-step is-active" data-step="build">
+                <span class="progress-step-num" aria-hidden="true">2</span>
+                <span class="progress-step-label">Build Itinerary</span>
+              </li>
+              <li class="itinerary-progress-connector" aria-hidden="true"></li>
+              <li class="itinerary-progress-step" data-step="map">
+                <span class="progress-step-num" aria-hidden="true">3</span>
+                <span class="progress-step-label">Map &amp; Route Preview</span>
+              </li>
+            </ol>
+          </nav>
 
-            <div class="itinerary-options-map-grid">
-              <!-- Left Column: Generated Options OR Customise Builder -->
-              <div class="itinerary-options-col">
+          <!-- Main Two-Column Workspace -->
+          <div class="itinerary-workspace-grid" id="itinerary-planner-shell">
+            <!-- Left Column: Itinerary Choices, Customize Your Own & Saved Stops -->
+            <div class="itinerary-left-col">
+              <!-- Itinerary Choices: Option 1, Option 2, Customize Your Own -->
+              <div class="itinerary-planner-shell">
+                <div class="itinerary-modes-header">
+                  <div>
+                    <h2 class="itinerary-sub-heading">Itinerary Choices</h2>
+                    <p class="itinerary-sub-caption">Preview an AI-suggested Jaipur plan or build your own in Customize Your Own.</p>
+                  </div>
+                  <div class="planning-mode-tabs" role="tablist" aria-label="Itinerary planning mode">
+                    <button class="planning-mode-btn active" id="mode-btn-ai" data-plan-mode="option1" role="tab" aria-selected="true" type="button">
+                      <span class="mode-title">Option 1 / Route A</span>
+                      <span class="mode-desc">AI Suggestion</span>
+                    </button>
+                    <button class="planning-mode-btn" id="mode-btn-fast" data-plan-mode="option2" role="tab" aria-selected="false" type="button">
+                      <span class="mode-title">Option 2 / Route B</span>
+                      <span class="mode-desc">Alternative AI Pace</span>
+                    </button>
+                    <button class="planning-mode-btn" id="mode-btn-customise" data-plan-mode="customise" role="tab" aria-selected="false" type="button">
+                      <span class="mode-title">Customize Your Own</span>
+                      <span class="mode-desc">Manual stop order</span>
+                    </button>
+                  </div>
+                </div>
+
                 <div id="itinerary-options-list" class="itinerary-options-list" aria-live="polite">
                   <!-- Populated dynamically by js/planner.js -->
                 </div>
@@ -730,12 +716,12 @@
                 <!-- Customise Mode Panel -->
                 <div id="customise-builder-panel" class="customise-builder-panel" hidden>
                   <div class="customise-panel-header">
-                    <h3 class="customise-title">Customise Your Route</h3>
-                    <span class="customise-summary-pill" id="customise-totals-pill">0 stops • Est. 0 km</span>
+                    <h3 class="customise-title">Customize Your Own</h3>
+                    <span class="customise-summary-pill" id="customise-totals-pill">0 stop(s) • Illustrative line</span>
                   </div>
 
                   <div class="customise-add-box">
-                    <label class="modal-label" for="customise-place-select">Add Curated Place</label>
+                    <label class="modal-label" for="customise-place-select">Add Jaipur Place</label>
                     <div class="customise-add-row">
                       <select id="customise-place-select" class="modal-input">
                         <!-- Populated dynamically by js/planner.js -->
@@ -745,9 +731,9 @@
                   </div>
 
                   <form id="form-customise-place" class="customise-custom-form">
-                    <label class="modal-label" for="customise-custom-name">Or Add Custom Place</label>
+                    <label class="modal-label" for="customise-custom-name">Or Add Custom Stop</label>
                     <div class="customise-add-row">
-                      <input type="text" id="customise-custom-name" class="modal-input" placeholder="e.g. Hawa Mahal" aria-label="Custom place name">
+                      <input type="text" id="customise-custom-name" class="modal-input" placeholder="e.g. Johari Bazaar" aria-label="Custom place name">
                       <input type="text" id="customise-custom-time" class="modal-input customise-time-input" value="04:00 PM" aria-label="Suggested visit time">
                       <button class="btn btn-primary" type="submit">Add</button>
                     </div>
@@ -765,142 +751,41 @@
                 </div>
               </div>
 
-              <!-- Right Column: Linked Interactive Map, Marker Details & Route Comparison -->
-              <div class="itinerary-map-col">
-                <div class="itinerary-map-panel">
-                  <div class="map-mockup-canvas itinerary-svg-wrap" id="itinerary-map-canvas" aria-label="Interactive OpenStreetMap route preview for selected itinerary option">
-                    <div class="map-badge-overlay" id="itinerary-map-badge">Illustrative straight-line preview • Not road directions or verified travel times</div>
-                    <div id="itinerary-leaflet-map" class="real-leaflet-map" role="region" aria-label="Interactive OpenStreetMap for itinerary stops"></div>
-                    <div id="itinerary-map-fallback" class="map-fallback-state" aria-live="polite" style="display: none;">
-                      <strong>Map Locations Unavailable</strong>
-                      <span>No stop coordinates are available for this selection. Review your stops in the itinerary list.</span>
-                    </div>
-                  </div>
-
-                  <!-- Selected Map Marker Place Details -->
-                  <div id="map-place-detail-card" class="map-place-detail-card" aria-live="polite">
-                    <div class="place-detail-header">
-                      <span class="place-detail-badge" id="place-detail-order">Stop #1</span>
-                      <span class="place-detail-time" id="place-detail-time">09:30 AM – 11:30 AM</span>
-                    </div>
-                    <h3 class="place-detail-name" id="place-detail-name">Select a map marker</h3>
-                    <p class="place-detail-desc" id="place-detail-desc">Click or focus any numbered marker on the map to inspect suggested visit timing, estimated cost, and stop notes.</p>
+              <!-- Jaipur Places Catalog -->
+              <div class="widget-card itinerary-places-card" id="jaipur-places-catalog-card">
+                <div class="itinerary-saved-header">
+                  <div>
+                    <h2 class="itinerary-sub-heading">Jaipur Places</h2>
+                    <p class="itinerary-sub-caption">All Jaipur places in YatraSathi’s catalog. Select a card to view its description and location details.</p>
                   </div>
                 </div>
-
-                <!-- Route Comparison Area -->
-                <div class="route-compare-section" aria-label="Route comparison">
-                  <div class="route-compare-header">
-                    <h3 class="route-compare-heading">Compare Routes</h3>
-                    <span class="route-compare-note">Estimated distance &amp; travel duration (not live traffic)</span>
-                  </div>
-                  <div id="route-compare-grid" class="route-compare-grid">
-                    <!-- Populated dynamically by js/planner.js -->
-                  </div>
+                <div class="jaipur-places-grid" id="jaipur-catalog-grid" role="list" aria-label="Jaipur catalog places">
+                  <!-- Populated dynamically by js/planner.js -->
                 </div>
               </div>
             </div>
-          </div>
 
-          <div class="itinerary-layout">
-            <!-- Day Selector Sidebar -->
-            <aside class="days-nav-sidebar" aria-label="Select trip day">
-              <button class="day-select-btn active" data-day="day-1" type="button">
-                <div>Day 1 • Nov 28</div>
-                <div class="day-cost-sub">Est. ₹1,550</div>
-              </button>
-              <button class="day-select-btn" data-day="day-2" type="button">
-                <div>Day 2 • Nov 29</div>
-                <div class="day-cost-sub">Est. ₹2,400</div>
-              </button>
-              <button class="day-select-btn" data-day="day-3" type="button">
-                <div>Day 3 • Nov 30</div>
-                <div class="day-cost-sub">Est. ₹950</div>
-              </button>
-              <button class="btn btn-secondary" id="btn-add-day" type="button" style="width: 100%; margin-top: 8px; font-size: 0.8125rem; min-height: 38px;">
-                + Add Day 4
-              </button>
-            </aside>
-
-            <!-- Day Content Area -->
-            <div class="day-content-area">
-              <div class="day-header-bar">
-                <div>
-                  <h3 style="font-size: 1.35rem; font-weight: 800;" id="current-day-heading">Day 1: Arrival & Historic Core</h3>
-                  <span style="font-size: 0.8125rem; color: var(--color-text-secondary);">Pacing: Relaxed (3 activities scheduled)</span>
+            <!-- Right Column: Linked Interactive Map & Selected Stop Details -->
+            <div class="itinerary-right-col">
+              <div class="itinerary-map-panel">
+                <div class="map-mockup-canvas itinerary-svg-wrap" id="itinerary-map-canvas" aria-label="Interactive OpenStreetMap route preview for selected itinerary option">
+                  <div class="map-badge-overlay" id="itinerary-map-badge">Illustrative straight-line preview • Not road directions or verified travel times</div>
+                  <div id="itinerary-leaflet-map" class="real-leaflet-map" role="region" aria-label="Interactive OpenStreetMap for itinerary stops"></div>
+                  <div id="itinerary-map-fallback" class="map-fallback-state" aria-live="polite" style="display: none;">
+                    <strong>Map Locations Unavailable</strong>
+                    <span>No stop coordinates are available for this selection. Review your stops in the itinerary list.</span>
+                  </div>
                 </div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <span class="sticker" style="margin: 0;">Day Est. Total: ₹1,550</span>
-                  <button class="btn btn-primary btn-action-add-item" type="button" style="padding: 6px 14px; font-size: 0.8125rem; min-height: 36px;">
-                    + Add Activity
-                  </button>
+
+                <!-- Selected Map Marker Place Details -->
+                <div id="map-place-detail-card" class="map-place-detail-card" aria-live="polite">
+                  <div class="place-detail-header">
+                    <span class="place-detail-badge" id="place-detail-order">Stop #1</span>
+                    <span class="place-detail-time" id="place-detail-time">—</span>
+                  </div>
+                  <h3 class="place-detail-name" id="place-detail-name">Select a map marker</h3>
+                  <p class="place-detail-desc" id="place-detail-desc">Click or focus any numbered marker on the map to inspect verified stop order and details.</p>
                 </div>
-              </div>
-
-              <!-- Activities List -->
-              <div class="activities-list" id="activities-container">
-                <!-- Activity 1 -->
-                <article class="activity-card">
-                  <div class="activity-time-col">
-                    <span class="activity-time">10:00 AM</span>
-                    <span class="activity-duration">60 mins</span>
-                  </div>
-                  <div class="activity-body">
-                    <h4 class="activity-title">Check-in at Heritage Haveli Hotel</h4>
-                    <div class="activity-location">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                      <span>Bani Park, Jaipur</span>
-                    </div>
-                    <p class="activity-notes">Early check-in requested. Drop bags and refresh before the walking tour.</p>
-                  </div>
-                  <div class="activity-cost-col">
-                    <span class="cost-estimate-label">Estimated Cost</span>
-                    <span class="cost-estimate-val">₹0</span>
-                    <button class="btn-delete-item" type="button" title="Delete activity" aria-label="Delete activity">×</button>
-                  </div>
-                </article>
-
-                <!-- Activity 2 -->
-                <article class="activity-card">
-                  <div class="activity-time-col">
-                    <span class="activity-time">02:30 PM</span>
-                    <span class="activity-duration">150 mins</span>
-                  </div>
-                  <div class="activity-body">
-                    <h4 class="activity-title">City Palace & Jantar Mantar Walking Tour</h4>
-                    <div class="activity-location">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                      <span>Old City, Pink City</span>
-                    </div>
-                    <p class="activity-notes">Composite ticket includes observatory. Carry student IDs for entry concession.</p>
-                  </div>
-                  <div class="activity-cost-col">
-                    <span class="cost-estimate-label">Estimated Cost</span>
-                    <span class="cost-estimate-val">₹1,200</span>
-                    <button class="btn-delete-item" type="button" title="Delete activity" aria-label="Delete activity">×</button>
-                  </div>
-                </article>
-
-                <!-- Activity 3 -->
-                <article class="activity-card">
-                  <div class="activity-time-col">
-                    <span class="activity-time">05:30 PM</span>
-                    <span class="activity-duration">90 mins</span>
-                  </div>
-                  <div class="activity-body">
-                    <h4 class="activity-title">Sunset & Chai at Nahargarh Fort</h4>
-                    <div class="activity-location">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                      <span>Aravalli Hills, Jaipur</span>
-                    </div>
-                    <p class="activity-notes">Catch the twilight panoramic views over the Pink City. Auto-rickshaw return booked in advance.</p>
-                  </div>
-                  <div class="activity-cost-col">
-                    <span class="cost-estimate-label">Estimated Cost</span>
-                    <span class="cost-estimate-val">₹350</span>
-                    <button class="btn-delete-item" type="button" title="Delete activity" aria-label="Delete activity">×</button>
-                  </div>
-                </article>
               </div>
             </div>
           </div>
@@ -996,128 +881,10 @@
              SECTION 5: BOOKINGS
              ========================================================================= -->
         <section id="section-bookings" class="app-section" aria-labelledby="heading-bookings">
-          <div class="section-header-row">
-            <div>
-              <span class="section-label">Personal Reference Notes</span>
-              <h1 id="heading-bookings" class="section-main-heading">Bookings</h1>
-              <p class="section-subtitle">
-                Store references for transport, stay, activities, and other reservations.
-              </p>
+          <div id="bookings-flight-root">
+            <div class="widget-card" style="padding: var(--space-lg); text-align: center;">
+              <p style="margin: 0; color: var(--color-text-secondary);">Loading Bookings...</p>
             </div>
-            <button class="btn btn-primary btn-action-add-booking" type="button">
-              + Add Booking Note
-            </button>
-          </div>
-
-          <!-- Mandatory Booking Disclosure Alert -->
-          <div class="boundary-banner">
-            <div class="boundary-banner-content" style="justify-content: flex-start; text-align: left;">
-              <span class="boundary-badge">Disclosure</span>
-              <p>
-                <strong>Personal Reference Vault (No External Payments):</strong> Booking records are personal notes created by you to keep references together. YatraSathi organizes travel plans and does not make, confirm, pay for, change, or cancel external reservations.
-              </p>
-            </div>
-          </div>
-
-          <!-- Seeded Reference Catalogue (Sample Estimates Only) -->
-          <div class="booking-catalogue-shell" id="booking-catalogue-shell">
-            <div class="booking-cat-header">
-              <div>
-                <h2 class="itinerary-sub-heading">Sample Service Catalogue (Reference Estimates)</h2>
-                <p class="itinerary-sub-caption">Compare seeded sample options in ₹ and save a personal reference note to your trip. Prices are sample estimates—no live supplier availability or payment processing.</p>
-              </div>
-              <span class="dash-data-source-pill">Sample Catalogue • No Live Booking</span>
-            </div>
-
-            <!-- Service Type Filter Tabs -->
-            <div class="explore-vibe-chips" id="booking-type-tabs" role="tablist" aria-label="Filter seeded services by type" style="margin-bottom: var(--space-sm);">
-              <button class="explore-vibe-chip active" data-btype="all" role="tab" aria-selected="true" type="button">All Services</button>
-              <button class="explore-vibe-chip" data-btype="flights" role="tab" aria-selected="false" type="button">Flights</button>
-              <button class="explore-vibe-chip" data-btype="hotels" role="tab" aria-selected="false" type="button">Hotels</button>
-              <button class="explore-vibe-chip" data-btype="trains" role="tab" aria-selected="false" type="button">Trains</button>
-              <button class="explore-vibe-chip" data-btype="buses" role="tab" aria-selected="false" type="button">Buses</button>
-              <button class="explore-vibe-chip" data-btype="activities" role="tab" aria-selected="false" type="button">Activities</button>
-            </div>
-
-            <div class="booking-cat-controls">
-              <input type="text" id="booking-catalogue-search" class="modal-input" placeholder="Search seeded flights, hotels, trains, buses, or activities..." aria-label="Search seeded booking services">
-              <select id="booking-catalogue-sort" class="modal-input explore-compact-select" aria-label="Sort booking options" style="max-width: 220px;">
-                <option value="recommended">Recommended</option>
-                <option value="price-asc">Lowest Est. Price (₹)</option>
-                <option value="price-desc">Highest Est. Price (₹)</option>
-              </select>
-            </div>
-
-            <div class="booking-catalogue-grid">
-              <!-- Left: Seeded Options List -->
-              <div id="booking-catalogue-list" class="booking-catalogue-list" aria-live="polite">
-                <!-- Populated dynamically by js/planner.js -->
-              </div>
-
-              <!-- Right: Trip Summary & INR Breakdown -->
-              <aside class="booking-summary-panel" id="booking-summary-panel" aria-label="Selected option summary and INR breakdown">
-                <div class="dash-card-header" style="margin-bottom: 8px;">
-                  <strong style="font-size: 1rem;">Trip &amp; Estimate Summary</strong>
-                  <span class="trip-status-chip" id="booking-summary-status">Reference Note</span>
-                </div>
-                <div style="font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 12px;" id="booking-summary-trip">
-                  Rajasthan Heritage Loop • 2 Travelers
-                </div>
-                <div id="booking-summary-selected" class="booking-summary-selected">
-                  Select a sample service on the left to inspect its INR breakdown.
-                </div>
-                <div class="booking-breakdown-rows" id="booking-breakdown-rows">
-                  <div class="booking-breakdown-row"><span>Base Estimate</span><strong id="booking-base-inr">₹0</strong></div>
-                  <div class="booking-breakdown-row"><span>Est. Taxes &amp; Fees</span><strong id="booking-tax-inr">₹0</strong></div>
-                  <div class="booking-breakdown-row total"><span>Total Est. (INR)</span><strong id="booking-total-inr">₹0</strong></div>
-                </div>
-                <button type="button" class="btn btn-primary" id="btn-save-catalogue-note" style="width: 100%; margin-top: 12px;" disabled>
-                  Save as Personal Booking Note
-                </button>
-                <button type="button" class="btn btn-secondary" id="btn-proceed-sim-payment" style="width: 100%; margin-top: 8px;" disabled>
-                  Review Simulated Payment →
-                </button>
-              </aside>
-            </div>
-          </div>
-
-          <!-- Records List -->
-          <div class="records-list" id="bookings-container">
-            <!-- Record 1: Shatabdi Train -->
-            <article class="booking-card">
-              <div class="booking-card-top">
-                <div class="booking-type-badge cat-transport">Transport</div>
-                <div class="booking-amount">₹2,450</div>
-              </div>
-              <h4 class="booking-provider">Indian Railways (IRCTC) — Shatabdi Express</h4>
-              <div class="booking-pnr">
-                <span>PNR / Reference:</span>
-                <code>PNR-2849103829</code>
-              </div>
-              <p class="booking-notes">NDLS (06:05 AM) to JP (10:45 AM). Executive Chair Car. Breakfast included.</p>
-              <div class="booking-card-actions">
-                <span style="font-size: 0.75rem; color: var(--color-text-muted);">Added by Arnav (Owner)</span>
-                <button class="btn-delete-booking" type="button" title="Delete record" aria-label="Delete booking note">Delete</button>
-              </div>
-            </article>
-
-            <!-- Record 2: Haveli Hotel -->
-            <article class="booking-card">
-              <div class="booking-card-top">
-                <div class="booking-type-badge cat-stay">Stay</div>
-                <div class="booking-amount">₹9,800</div>
-              </div>
-              <h4 class="booking-provider">Heritage Haveli Hotel</h4>
-              <div class="booking-pnr">
-                <span>Confirmation Ref:</span>
-                <code>HH-JPR-2026-992</code>
-              </div>
-              <p class="booking-notes">2 Nights Heritage Deluxe Room. Check-in Nov 28 at 12:00 PM. Includes traditional breakfast.</p>
-              <div class="booking-card-actions">
-                <span style="font-size: 0.75rem; color: var(--color-text-muted);">Added by Arnav (Owner)</span>
-                <button class="btn-delete-booking" type="button" title="Delete record" aria-label="Delete booking note">Delete</button>
-              </div>
-            </article>
           </div>
         </section>
 
@@ -1793,6 +1560,28 @@
         </div>
         <button class="btn btn-primary" type="submit" style="width: 100%; margin-top: 8px;">Add to Daily Plan</button>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: JAIPUR PLACE DETAILS -->
+  <div id="modal-jaipur-place-detail" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jaipur-detail-name" aria-hidden="true">
+    <div class="modal-dialog">
+      <button class="modal-close-btn" id="btn-close-jaipur-detail" data-close-modal type="button" aria-label="Close place details">×</button>
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+        <span class="jaipur-place-card-cat" id="jaipur-detail-category">Category</span>
+        <span class="ai-place-verified-pill is-ok" id="jaipur-detail-status">Verified Map Pin</span>
+      </div>
+      <h2 id="jaipur-detail-name" style="font-size: 1.35rem; margin: 0 0 8px;">Place Name</h2>
+      <p id="jaipur-detail-desc" style="font-size: 0.9rem; color: var(--color-text-secondary); line-height: 1.5; margin: 0 0 14px;"></p>
+      <div class="jaipur-detail-meta-box">
+        <div><strong>Location:</strong> <span id="jaipur-detail-location">—</span></div>
+        <div id="jaipur-detail-coords-row"><strong>Coordinates:</strong> <span id="jaipur-detail-coords">—</span></div>
+        <div id="jaipur-detail-source-row" hidden><strong>Source:</strong> <span id="jaipur-detail-source">—</span></div>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
+        <button type="button" class="btn btn-primary" id="btn-add-from-jaipur-detail">Add to Customize Your Own</button>
+        <button type="button" class="btn btn-secondary" id="btn-dismiss-jaipur-detail">Close</button>
+      </div>
     </div>
   </div>
 

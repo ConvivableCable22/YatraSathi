@@ -67,7 +67,8 @@ export function createAuth(env, requestOrigin) {
 
   if (hasEmailSender) {
     authConfig.emailVerification = {
-      sendOnSignUp: true,
+      sendOnSignUp: false,
+      sendOnSignIn: false,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
         await sendTransactionalEmailDirect({

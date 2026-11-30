@@ -777,26 +777,78 @@ async function defaultSendCloudflareEmail(message, env) {
   });
 }
 
+const GMAIL_TOKEN_TIMEOUT_MS = 5000;
+const GMAIL_SEND_TIMEOUT_MS = 7000;
+const gmailTokenCache = new Map();
+
+async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetchImpl(url, Object.assign({}, init, controller ? { signal: controller.signal } : {}));
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const tErr = new Error('Email provider request timed out.');
+      tErr.code = 'EMAIL_TIMEOUT';
+      tErr.status = 504;
+      throw tErr;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function defaultSendGmailEmail(message, env, deps = {}) {
   const fetchImpl = deps.fetch || fetch;
-  const tokenParams = new URLSearchParams({
-    client_id: env.GMAIL_CLIENT_ID,
-    client_secret: env.GMAIL_CLIENT_SECRET,
-    refresh_token: env.GMAIL_REFRESH_TOKEN,
-    grant_type: 'refresh_token'
-  });
+  const useCache = !deps.fetch;
+  const cacheKey = `${env.GMAIL_CLIENT_ID}:${env.GMAIL_SENDER_ADDRESS}`;
+  const nowMs = Date.now();
 
-  const tokenResp = await fetchImpl('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: tokenParams.toString()
-  });
-  const tokenData = await tokenResp.json().catch(() => ({}));
-  if (!tokenResp.ok || !tokenData.access_token) {
-    const err = new Error(tokenData.error_description || tokenData.error || 'OAuth token refresh failed');
-    err.status = tokenResp.status;
-    err.code = tokenData.error || `HTTP_${tokenResp.status}`;
-    throw err;
+  let accessToken = null;
+  let tokenCached = false;
+  let tokenMs = 0;
+
+  if (useCache) {
+    const cached = gmailTokenCache.get(cacheKey);
+    if (cached && cached.expiresAt > nowMs) {
+      accessToken = cached.accessToken;
+      tokenCached = true;
+    }
+  }
+
+  if (!accessToken) {
+    const tTok0 = Date.now();
+    const tokenParams = new URLSearchParams({
+      client_id: env.GMAIL_CLIENT_ID,
+      client_secret: env.GMAIL_CLIENT_SECRET,
+      refresh_token: env.GMAIL_REFRESH_TOKEN,
+      grant_type: 'refresh_token'
+    });
+
+    const tokenResp = await fetchWithTimeout(
+      fetchImpl,
+      'https://oauth2.googleapis.com/token',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: tokenParams.toString()
+      },
+      deps.tokenTimeoutMs || GMAIL_TOKEN_TIMEOUT_MS
+    );
+    const tokenData = await tokenResp.json().catch(() => ({}));
+    tokenMs = Date.now() - tTok0;
+    if (!tokenResp.ok || !tokenData.access_token) {
+      const err = new Error(tokenData.error_description || tokenData.error || 'OAuth token refresh failed');
+      err.status = tokenResp.status;
+      err.code = tokenData.error || `HTTP_${tokenResp.status}`;
+      throw err;
+    }
+    accessToken = tokenData.access_token;
+    if (useCache) {
+      const ttlMs = Math.max(60, Number(tokenData.expires_in || 3600) - 60) * 1000;
+      gmailTokenCache.set(cacheKey, { accessToken, expiresAt: Date.now() + ttlMs });
+    }
   }
 
   const safeSubject = /[^\x20-\x7E]/.test(String(message.subject || ''))
@@ -882,14 +934,22 @@ async function defaultSendGmailEmail(message, env, deps = {}) {
     ].join('\r\n');
   }
 
-  const sendResp = await fetchImpl('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${tokenData.access_token}`,
-      'Content-Type': 'application/json'
+  const tSend0 = Date.now();
+  const sendResp = await fetchWithTimeout(
+    fetchImpl,
+    'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ raw: toBase64Url(rawMime) })
     },
-    body: JSON.stringify({ raw: toBase64Url(rawMime) })
-  });
+    deps.sendTimeoutMs || GMAIL_SEND_TIMEOUT_MS
+  );
+  const sendMs = Date.now() - tSend0;
+  logEvent('info', 'gmail_send_timing', { tokenMs, sendMs, tokenCached, status: sendResp.status });
   const sendData = await sendResp.json().catch(() => ({}));
   if (!sendResp.ok) {
     const apiErr = (sendData && sendData.error) || {};

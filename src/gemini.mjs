@@ -3,7 +3,7 @@
  *
  * Security & privacy invariants:
  * - Uses env.GEMINI_API_KEY exclusively on the server (never logged or returned).
- * - Uses free-tier gemini-2.5-flash only (no paid fallback, no billing enabled).
+ * - Uses free-tier gemini-3.1-flash-lite only (no paid fallback, no billing enabled).
  * - Sends ONLY non-PII trip inputs (state, destination labels, duration, preferences, allowed place IDs).
  * - Never trusts coordinates from Gemini; maps every stop to YatraSathi's verified place catalog.
  */
@@ -11,11 +11,172 @@
 import {
   findVerifiedPlaceById,
   getAllowedPlacesForSelection,
+  matchJaipurPlaceByName,
   validateStateAndDestinations
 } from './destinations.mjs';
 
-const GEMINI_FREE_MODEL = 'gemini-2.5-flash';
+const GEMINI_FREE_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_FREE_MODEL}:generateContent`;
+
+function sanitizeGeminiErrorMessage(msg) {
+  return String(msg || '')
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted-key]')
+    .replace(/([?&]key=)[^&\s]+/gi, '$1[redacted]')
+    .trim()
+    .slice(0, 180);
+}
+
+const MAX_TRANSIENT_RETRIES = 1;
+const GEMINI_TOTAL_BUDGET_MS = 8500;
+
+function parseRetryAfterMs(headerVal) {
+  if (!headerVal) return 0;
+  const trimmed = String(headerVal).trim();
+  const secs = Number(trimmed);
+  if (Number.isFinite(secs) && secs >= 0) {
+    return Math.min(2000, Math.round(secs * 1000));
+  }
+  const dateMs = Date.parse(trimmed);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, Math.min(2000, dateMs - Date.now()));
+  }
+  return 0;
+}
+
+async function callGeminiJson({ promptText, responseSchema, temperature = 0.3, maxOutputTokens = 2048, contextLabel = 'gemini' }, env, deps = {}) {
+  const fetchImpl = deps.fetch || fetch;
+  const sleepFn = deps.sleep || (ms => new Promise(r => setTimeout(r, ms)));
+  const randomFn = deps.random || Math.random;
+  const budgetMs = Number.isFinite(deps.timeoutMs) ? deps.timeoutMs : GEMINI_TOTAL_BUDGET_MS;
+  const deadline = Date.now() + budgetMs;
+
+  for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt++) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      const err = new Error('Gemini took too long to respond. Please retry or use Customize Your Own.');
+      err.code = 'GEMINI_TIMEOUT';
+      err.status = 504;
+      throw err;
+    }
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), remainingMs) : null;
+    let resp;
+    try {
+      resp = await fetchImpl(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller ? controller.signal : undefined,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: promptText }] }],
+          generationConfig: {
+            temperature,
+            maxOutputTokens,
+            responseMimeType: 'application/json',
+            responseSchema,
+            thinkingConfig: { thinkingBudget: 0 }
+          }
+        })
+      });
+    } catch (netErr) {
+      if (timer) clearTimeout(timer);
+      if (netErr?.name === 'AbortError') {
+        console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: 504, code: 'GEMINI_TIMEOUT' }));
+        const err = new Error('Gemini took too long to respond. Please retry or use Customize Your Own.');
+        err.code = 'GEMINI_TIMEOUT';
+        err.status = 504;
+        throw err;
+      }
+      console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: 0, code: 'GEMINI_NETWORK_ERROR', error: sanitizeGeminiErrorMessage(netErr?.message) }));
+      const leftAfterErr = deadline - Date.now();
+      if (attempt < MAX_TRANSIENT_RETRIES && leftAfterErr > 1200) {
+        const delayMs = Math.min(leftAfterErr - 500, 350 * (2 ** attempt) + Math.floor(randomFn() * 150));
+        if (delayMs > 0) await sleepFn(delayMs);
+        continue;
+      }
+      const err = new Error('Network error reaching Google Gemini. Check your connection or use Customize Your Own.');
+      err.code = 'GEMINI_NETWORK_ERROR';
+      err.status = 502;
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    const rawJson = await resp.json().catch(() => null);
+    const apiStatus = String(rawJson?.error?.status || '');
+    const apiMessage = sanitizeGeminiErrorMessage(rawJson?.error?.message || '');
+    const errorDetails = Array.isArray(rawJson?.error?.details) ? rawJson.error.details : [];
+    const hasInvalidKeyReason =
+      errorDetails.some(d => d?.reason === 'API_KEY_INVALID') ||
+      /api\s*key/i.test(apiMessage);
+
+    if (resp.status === 429 || apiStatus === 'RESOURCE_EXHAUSTED') {
+      console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: resp.status, apiStatus, code: 'GEMINI_QUOTA_EXCEEDED' }));
+      const err = new Error('Gemini free-tier quota or rate limit reached. Please retry shortly or use Customize Your Own.');
+      err.code = 'GEMINI_QUOTA_EXCEEDED';
+      err.status = 429;
+      throw err;
+    }
+
+    if (resp.status === 503 || apiStatus === 'UNAVAILABLE') {
+      console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: resp.status, apiStatus: apiStatus || 'UNAVAILABLE', code: 'GEMINI_TEMPORARILY_BUSY' }));
+      const retryAfterHeader = resp.headers && typeof resp.headers.get === 'function' ? resp.headers.get('retry-after') : null;
+      const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
+      const delayMs = retryAfterMs > 0 ? retryAfterMs : (350 * (2 ** attempt) + Math.floor(randomFn() * 150));
+      const leftAfter503 = deadline - Date.now();
+      if (attempt < MAX_TRANSIENT_RETRIES && leftAfter503 > delayMs + 1000) {
+        await sleepFn(delayMs);
+        continue;
+      }
+      const err = new Error('Gemini is temporarily busy. Please retry in a moment or use Customize Your Own.');
+      err.code = 'GEMINI_TEMPORARILY_BUSY';
+      err.status = 503;
+      throw err;
+    }
+
+    if (!resp.ok || !rawJson) {
+      let code = 'GEMINI_UPSTREAM_ERROR';
+      let message = `Gemini service returned HTTP ${resp.status}. Please retry or use Customize Your Own.`;
+
+      if (resp.status === 401 || resp.status === 403 || apiStatus === 'UNAUTHENTICATED' || apiStatus === 'PERMISSION_DENIED' || hasInvalidKeyReason) {
+        code = 'GEMINI_INVALID_KEY';
+        message = 'The configured Gemini API key was rejected by Google AI. Verify GEMINI_API_KEY or use Customize Your Own.';
+      } else if (resp.status === 404 || apiStatus === 'NOT_FOUND') {
+        code = 'GEMINI_MODEL_UNAVAILABLE';
+        message = `Gemini model "${GEMINI_FREE_MODEL}" was not found or is unavailable. Please use Customize Your Own.`;
+      } else if (resp.status === 400 || apiStatus === 'INVALID_ARGUMENT') {
+        code = 'GEMINI_BAD_REQUEST';
+        message = 'Gemini rejected the request format. Please retry or use Customize Your Own.';
+      }
+
+      console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: resp.status, apiStatus: apiStatus || null, code, apiMessage: apiMessage || null }));
+      const err = new Error(message);
+      err.code = code;
+      err.status = 502;
+      throw err;
+    }
+
+    const textPart = rawJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    if (!textPart) {
+      const finishReason = rawJson?.candidates?.[0]?.finishReason || 'EMPTY';
+      console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: resp.status, code: 'GEMINI_INVALID_OUTPUT', finishReason }));
+      const err = new Error('Gemini returned an empty or unexpected response. Please retry or use Customize Your Own.');
+      err.code = 'GEMINI_INVALID_OUTPUT';
+      err.status = 502;
+      throw err;
+    }
+
+    try {
+      return JSON.parse(textPart);
+    } catch {
+      console.warn('[Gemini]', JSON.stringify({ context: contextLabel, model: GEMINI_FREE_MODEL, attempt: attempt + 1, status: resp.status, code: 'GEMINI_INVALID_OUTPUT', parseError: true }));
+      const err = new Error('Gemini returned an invalid JSON format. Please retry or use Customize Your Own.');
+      err.code = 'GEMINI_INVALID_OUTPUT';
+      err.status = 502;
+      throw err;
+    }
+  }
+}
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -102,58 +263,17 @@ export async function generateGeminiItinerary({ stateKey, destinationIds, durati
     '4. If there are fewer unique places than needed for all days, leave extra days with an empty stops array rather than repeating or inventing places.'
   ].join('\n');
 
-  const fetchImpl = deps.fetch || fetch;
-  const resp = await fetchImpl(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: `${systemPrompt}\n\nTrip request:\n${JSON.stringify(promptPayload)}` }]
-        }
-      ],
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 2048,
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA
-      }
-    })
-  });
-
-  if (resp.status === 429) {
-    const err = new Error('Gemini free-tier quota or rate limit reached. Please retry in a minute or plan manually.');
-    err.code = 'GEMINI_QUOTA_EXCEEDED';
-    err.status = 429;
-    throw err;
-  }
-
-  const rawJson = await resp.json().catch(() => null);
-  if (!resp.ok || !rawJson) {
-    const apiStatus = rawJson?.error?.status || '';
-    if (apiStatus === 'RESOURCE_EXHAUSTED') {
-      const err = new Error('Gemini free-tier quota or rate limit reached. Please retry in a minute or plan manually.');
-      err.code = 'GEMINI_QUOTA_EXCEEDED';
-      err.status = 429;
-      throw err;
-    }
-    const err = new Error('Gemini itinerary service is temporarily unavailable. Please try again or plan manually.');
-    err.code = 'GEMINI_UPSTREAM_ERROR';
-    err.status = 502;
-    throw err;
-  }
-
-  const textPart = rawJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  let parsed;
-  try {
-    parsed = JSON.parse(textPart);
-  } catch {
-    const err = new Error('Gemini returned an invalid itinerary format. Please try again.');
-    err.code = 'GEMINI_INVALID_OUTPUT';
-    err.status = 502;
-    throw err;
-  }
+  const parsed = await callGeminiJson(
+    {
+      promptText: `${systemPrompt}\n\nTrip request:\n${JSON.stringify(promptPayload)}`,
+      responseSchema: RESPONSE_SCHEMA,
+      temperature: 0.3,
+      maxOutputTokens: 2048,
+      contextLabel: 'itinerary_single'
+    },
+    env,
+    deps
+  );
 
   if (!parsed || !Array.isArray(parsed.days)) {
     const err = new Error('Gemini itinerary output is missing day entries.');
@@ -224,6 +344,21 @@ export async function generateGeminiItinerary({ stateKey, destinationIds, durati
   };
 }
 
+const COMPACT_OPTION_DAYS_SCHEMA = {
+  type: 'ARRAY',
+  items: {
+    type: 'OBJECT',
+    properties: {
+      day: { type: 'INTEGER' },
+      placeIds: {
+        type: 'ARRAY',
+        items: { type: 'STRING' }
+      }
+    },
+    required: ['day', 'placeIds']
+  }
+};
+
 const TWO_OPTION_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -232,7 +367,7 @@ const TWO_OPTION_SCHEMA = {
       properties: {
         title: { type: 'STRING' },
         summary: { type: 'STRING' },
-        days: RESPONSE_SCHEMA.properties.days
+        days: COMPACT_OPTION_DAYS_SCHEMA
       },
       required: ['title', 'summary', 'days']
     },
@@ -241,7 +376,7 @@ const TWO_OPTION_SCHEMA = {
       properties: {
         title: { type: 'STRING' },
         summary: { type: 'STRING' },
-        days: RESPONSE_SCHEMA.properties.days
+        days: COMPACT_OPTION_DAYS_SCHEMA
       },
       required: ['title', 'summary', 'days']
     }
@@ -279,79 +414,35 @@ export async function generateGeminiJaipurOptions({ selectedPlaceIds, durationDa
     : ['heritage'];
 
   const promptPayload = {
-    destination: 'Jaipur, Rajasthan',
-    durationDays: daysCount,
-    preferences: { pacing, budgetPref, interests },
-    selectedPlaces: selectedPlaces.map(p => ({
-      placeId: p.placeId,
-      title: p.title,
-      location: p.location
+    city: 'Jaipur',
+    days: daysCount,
+    pace: pacing,
+    budget: budgetPref,
+    interests,
+    places: selectedPlaces.map(p => ({
+      id: p.placeId,
+      name: p.title,
+      cat: p.category || 'Heritage'
     }))
   };
 
   const systemPrompt = [
-    'You are a travel itinerary organizer for Jaipur, India.',
-    `Create TWO distinct ${daysCount}-day itinerary suggestions using ONLY the user's selectedPlaces:`,
-    '- option1: Balanced ordering suited to the requested pace and interests.',
-    '- option2: A different ordering or pace (for example, early-morning fort focus or compact grouping).',
-    'STRICT RULES:',
-    '1. Use ONLY placeId values from selectedPlaces. Never add unselected places, invent IDs, or output coordinates.',
-    '2. Include days 1 through N in each option. Leave extra days with an empty stops array rather than inventing places.',
-    '3. Do not invent live prices, travel times, or opening hours.'
+    `Create TWO concise ${daysCount}-day Jaipur itineraries using ONLY place IDs from "places".`,
+    'option1: balanced order; option2: different pace or order. Short title + 1-line summary.',
+    'Rules: use ONLY ids from places; return days 1..N; leave extra days empty; no coords or extra text.'
   ].join('\n');
 
-  const fetchImpl = deps.fetch || fetch;
-  const resp = await fetchImpl(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: `${systemPrompt}\n\nTrip request:\n${JSON.stringify(promptPayload)}` }]
-        }
-      ],
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 3072,
-        responseMimeType: 'application/json',
-        responseSchema: TWO_OPTION_SCHEMA
-      }
-    })
-  });
-
-  if (resp.status === 429) {
-    const err = new Error('Gemini free-tier quota or rate limit reached. Please retry in a minute or use Customize Your Own.');
-    err.code = 'GEMINI_QUOTA_EXCEEDED';
-    err.status = 429;
-    throw err;
-  }
-
-  const rawJson = await resp.json().catch(() => null);
-  if (!resp.ok || !rawJson) {
-    const apiStatus = rawJson?.error?.status || '';
-    if (apiStatus === 'RESOURCE_EXHAUSTED') {
-      const err = new Error('Gemini free-tier quota or rate limit reached. Please retry in a minute or use Customize Your Own.');
-      err.code = 'GEMINI_QUOTA_EXCEEDED';
-      err.status = 429;
-      throw err;
-    }
-    const err = new Error('Gemini itinerary service is temporarily unavailable. Please retry or use Customize Your Own.');
-    err.code = 'GEMINI_UPSTREAM_ERROR';
-    err.status = 502;
-    throw err;
-  }
-
-  const textPart = rawJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  let parsed;
-  try {
-    parsed = JSON.parse(textPart);
-  } catch {
-    const err = new Error('Gemini returned an invalid itinerary format. Please try again.');
-    err.code = 'GEMINI_INVALID_OUTPUT';
-    err.status = 502;
-    throw err;
-  }
+  const parsed = await callGeminiJson(
+    {
+      promptText: `${systemPrompt}\n${JSON.stringify(promptPayload)}`,
+      responseSchema: TWO_OPTION_SCHEMA,
+      temperature: 0.3,
+      maxOutputTokens: 768,
+      contextLabel: 'jaipur_two_options'
+    },
+    env,
+    deps
+  );
 
   if (!parsed || !parsed.option1 || !parsed.option2) {
     const err = new Error('Gemini itinerary output is missing Option 1 or Option 2.');
@@ -368,7 +459,10 @@ export async function generateGeminiJaipurOptions({ selectedPlaceIds, durationDa
     for (const entry of rawDays) {
       const d = Math.round(Number(entry?.day));
       if (d >= 1 && d <= daysCount && !dayMap.has(d)) {
-        dayMap.set(d, Array.isArray(entry.stops) ? entry.stops : []);
+        const list = Array.isArray(entry.placeIds)
+          ? entry.placeIds.map(pid => ({ placeId: pid }))
+          : (Array.isArray(entry.stops) ? entry.stops : []);
+        dayMap.set(d, list);
       }
     }
 
@@ -423,13 +517,126 @@ export async function generateGeminiJaipurOptions({ selectedPlaceIds, durationDa
     };
   }
 
-  const option1 = validateOption(parsed.option1, 'option1', 'Option 1 — AI Balanced Plan');
-  const option2 = validateOption(parsed.option2, 'option2', 'Option 2 — AI Alternative Pace');
+  const option1 = validateOption(parsed.option1, 'option1', 'Option 1 / Route A — AI Balanced Plan');
+  const option2 = validateOption(parsed.option2, 'option2', 'Option 2 / Route B — AI Alternative Pace');
 
   return {
     options: [option1, option2],
     unmatchedCount,
     model: GEMINI_FREE_MODEL,
     durationDays: daysCount
+  };
+}
+
+const JAIPUR_PLACES_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    places: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          name: { type: 'STRING' },
+          category: { type: 'STRING' },
+          description: { type: 'STRING' }
+        },
+        required: ['name', 'category', 'description']
+      }
+    }
+  },
+  required: ['places']
+};
+
+export async function suggestJaipurPlaces({ interests = [] } = {}, env, deps = {}) {
+  if (!env || !env.GEMINI_API_KEY) {
+    const err = new Error('Gemini AI place suggestions are not configured on the Worker yet.');
+    err.code = 'GEMINI_NOT_CONFIGURED';
+    err.status = 503;
+    throw err;
+  }
+
+  const cleanInterests = Array.isArray(interests)
+    ? interests.map(i => String(i).trim().slice(0, 24)).filter(Boolean).slice(0, 5)
+    : ['heritage'];
+
+  const promptPayload = {
+    destination: 'Jaipur, Rajasthan, India',
+    interests: cleanInterests.length ? cleanInterests : ['heritage']
+  };
+
+  const systemPrompt = [
+    'You are a travel assistant for Jaipur, India.',
+    'Suggest 5 to 7 well-known places to visit in Jaipur matching the requested interests.',
+    'For each place, provide its name, category (e.g. Fort, Palace, Observatory, Bazaar, Heritage Stay), and a short 1-sentence description.',
+    'STRICT RULES:',
+    '1. Do NOT output coordinates, latitude, longitude, prices, or opening hours.',
+    '2. Include classic Jaipur landmarks such as Amer Fort, City Palace & Jantar Mantar, Hawa Mahal, and Nahargarh Fort when relevant.'
+  ].join('\n');
+
+  const parsed = await callGeminiJson(
+    {
+      promptText: `${systemPrompt}\n\nPreferences:\n${JSON.stringify(promptPayload)}`,
+      responseSchema: JAIPUR_PLACES_SCHEMA,
+      temperature: 0.3,
+      maxOutputTokens: 1536,
+      contextLabel: 'jaipur_place_suggestions'
+    },
+    env,
+    deps
+  );
+
+  const rawPlaces = Array.isArray(parsed?.places) ? parsed.places.slice(0, 10) : [];
+  const seenPlaceIds = new Set();
+  const seenNames = new Set();
+  const places = [];
+  let verifiedCount = 0;
+  let unverifiedCount = 0;
+
+  for (const raw of rawPlaces) {
+    const rawName = String(raw?.name || '').trim().slice(0, 100);
+    if (!rawName) continue;
+    const normKey = rawName.toLowerCase();
+    if (seenNames.has(normKey)) continue;
+    seenNames.add(normKey);
+
+    const category = String(raw?.category || 'Landmark').trim().slice(0, 48) || 'Landmark';
+    const description = String(raw?.description || '').trim().slice(0, 200);
+    const matched = matchJaipurPlaceByName(rawName);
+
+    if (matched && !seenPlaceIds.has(matched.placeId)) {
+      seenPlaceIds.add(matched.placeId);
+      verifiedCount++;
+      places.push({
+        placeId: matched.placeId,
+        name: matched.title,
+        suggestedName: rawName,
+        category,
+        description,
+        location: matched.location,
+        lat: matched.lat,
+        lng: matched.lng,
+        verified: true
+      });
+    } else if (!matched) {
+      unverifiedCount++;
+      places.push({
+        placeId: null,
+        name: rawName,
+        suggestedName: rawName,
+        category,
+        description,
+        location: 'Jaipur, Rajasthan',
+        lat: null,
+        lng: null,
+        verified: false
+      });
+    }
+  }
+
+  return {
+    places,
+    verifiedCount,
+    unverifiedCount,
+    model: GEMINI_FREE_MODEL
   };
 }

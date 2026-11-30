@@ -174,14 +174,23 @@ export default {
     }
 
     if (url.pathname === '/api/auth/callback/google' && request.method === 'GET') {
+      const t0 = Date.now();
       const auth = createAuth(env, url.origin);
       const authResp = await auth.handler(request);
-      return withCors(await interceptGoogleOAuthCallback(request, env, authResp), corsOrigin);
+      const oauthHandlerMs = Date.now() - t0;
+      const t1 = Date.now();
+      const finalResp = await interceptGoogleOAuthCallback(request, env, authResp);
+      const otpInterceptMs = Date.now() - t1;
+      console.log('[AuthTiming]', JSON.stringify({ event: 'worker_google_callback', oauthHandlerMs, otpInterceptMs, status: finalResp.status, totalMs: Date.now() - t0 }));
+      return withCors(finalResp, corsOrigin);
     }
 
     if (url.pathname.startsWith('/api/auth/')) {
+      const t0 = Date.now();
       const auth = createAuth(env, url.origin);
-      return withCors(await auth.handler(request), corsOrigin);
+      const resp = await auth.handler(request);
+      console.log('[AuthTiming]', JSON.stringify({ event: 'worker_auth_route', route: url.pathname, method: request.method, status: resp.status, durationMs: Date.now() - t0 }));
+      return withCors(resp, corsOrigin);
     }
 
     if (url.pathname.startsWith('/api/workspace/')) {
