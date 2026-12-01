@@ -1,78 +1,172 @@
 import { formatCurrency, escapeHtml } from '../shared/currency.js';
 import { getTodayISTDateString, validatePassengerId } from '../shared/validators.js';
 import { showToast, renderMockPaymentFields, validateAndSummarizePayment } from '../shared/ui.js';
+import {
+  createSearchGate,
+  clearGateFieldError,
+  markGateStale,
+  submitSearchGate,
+  renderFieldError,
+  fieldInvalidAttrs,
+  renderStaleHint,
+  renderSearchLiveStatus,
+} from '../shared/searchGate.js';
 import { getWallet, debitWallet } from '../flightService.js';
 import { BOOKING_CONFIG } from '../config.js';
 import { TRAINS_CONFIG } from './config.js';
-import { getStations, searchStations, searchTrains, calculateTrainFare, bookTrainTicket } from './trainService.js';
+import { getStations, searchTrains, calculateTrainFare, bookTrainTicket } from './trainService.js';
 
 const trainState = {
-  from: 'NDLS',
-  to: 'JP',
-  date: getTodayISTDateString(2),
+  from: '',
+  to: '',
+  date: '',
   trainClass: 'ALL',
   quota: 'GN',
   passengers: 1,
-  error: '',
+  gate: createSearchGate(),
   modal: null,
   onChanged: null,
 };
+
+function resolveStationCode(raw) {
+  const q = String(raw || '').trim();
+  if (!q) return '';
+  const paren = /\(([A-Za-z]{2,5})\)/.exec(q);
+  const code = paren ? paren[1].toUpperCase() : q.toUpperCase();
+  const stations = getStations();
+  const byCode = stations.find(s => s.code === code);
+  if (byCode) return byCode.code;
+  const byCity = stations.find(s => s.city.toLowerCase() === q.toLowerCase());
+  return byCity ? byCity.code : '';
+}
+
+function validateTrainSearch() {
+  const today = getTodayISTDateString(0);
+  const maxDate = getTodayISTDateString(TRAINS_CONFIG.advanceBookingDays);
+  const fieldErrors = {};
+  let firstInvalidId = '';
+  const addErr = (id, msg) => {
+    if (!fieldErrors[id]) fieldErrors[id] = msg;
+    if (!firstInvalidId) firstInvalidId = id;
+  };
+
+  const fromCode = resolveStationCode(trainState.from);
+  const toCode = resolveStationCode(trainState.to);
+
+  if (!trainState.from.trim()) addErr('yt-from', 'Choose your departure station.');
+  else if (!fromCode) addErr('yt-from', 'Select a valid station from the list.');
+
+  if (!trainState.to.trim()) addErr('yt-to', 'Choose your arrival station.');
+  else if (!toCode) addErr('yt-to', 'Select a valid station from the list.');
+  else if (fromCode && fromCode === toCode) addErr('yt-to', 'Destination station must differ from origin.');
+
+  if (!trainState.date) addErr('yt-date', 'Choose a journey date.');
+  else if (trainState.date < today) addErr('yt-date', 'Journey date cannot be in the past.');
+  else if (trainState.date > maxDate) addErr('yt-date', `Bookings are open up to ${TRAINS_CONFIG.advanceBookingDays} days in advance.`);
+
+  if (firstInvalidId) {
+    return { ok: false, fieldErrors, firstInvalidId, summaryError: fieldErrors[firstInvalidId] };
+  }
+  return {
+    ok: true,
+    snapshot: {
+      from: fromCode,
+      to: toCode,
+      date: trainState.date,
+      trainClass: trainState.trainClass,
+      quota: trainState.quota,
+    },
+  };
+}
+
+function runTrainSearch() {
+  submitSearchGate(trainState.gate, {
+    validate: validateTrainSearch,
+    onUpdate: () => trainState.onChanged && trainState.onChanged(),
+    execute: snap => new Promise((resolve, reject) => {
+      setTimeout(() => {
+        try {
+          if (typeof window !== 'undefined' && window.sessionStorage?.getItem('yatra_sim_search_error') === '1') {
+            window.sessionStorage.removeItem('yatra_sim_search_error');
+            throw new Error('Simulated IRCTC server error. Please retry.');
+          }
+          const items = searchTrains(snap);
+          resolve({ items });
+        } catch (err) {
+          reject(err);
+        }
+      }, 200);
+    }),
+  });
+}
 
 export function renderTrainsSection(opts = {}) {
   trainState.onChanged = opts.onChanged || null;
   const stations = getStations();
   const today = getTodayISTDateString(0);
-  const results = searchTrains({
-    from: trainState.from,
-    to: trainState.to,
-    date: trainState.date,
-    trainClass: trainState.trainClass,
-    quota: trainState.quota,
-  });
+  const maxDate = getTodayISTDateString(TRAINS_CONFIG.advanceBookingDays);
+  const gate = trainState.gate;
+  const isBusy = gate.phase === 'loading';
+
+  const formHtml = `
+    <div class="yb-search-sticky" role="search" aria-label="Train search">
+      <div class="yb-trip-type-row">
+        <strong>Indian Railways Search (IRCTC-style Demo)</strong>
+        <span class="yb-ist-note">Times in IST · Fares in INR</span>
+      </div>
+      <div class="yb-search-grid one-way">
+        <div class="yb-field">
+          <label for="yt-from">From Station</label>
+          <input id="yt-from" class="yb-input ${gate.fieldErrors['yt-from'] ? 'is-invalid' : ''}" type="text" list="yt-stations-list" value="${escapeHtml(trainState.from)}" placeholder="City or station code (e.g. NDLS)" ${fieldInvalidAttrs(gate, 'yt-from')} />
+          ${renderFieldError(gate, 'yt-from')}
+        </div>
+        <button type="button" class="yb-swap-btn" id="yt-swap" aria-label="Swap stations">⇄</button>
+        <div class="yb-field">
+          <label for="yt-to">To Station</label>
+          <input id="yt-to" class="yb-input ${gate.fieldErrors['yt-to'] ? 'is-invalid' : ''}" type="text" list="yt-stations-list" value="${escapeHtml(trainState.to)}" placeholder="City or station code (e.g. JP)" ${fieldInvalidAttrs(gate, 'yt-to')} />
+          ${renderFieldError(gate, 'yt-to')}
+        </div>
+        <datalist id="yt-stations-list">
+          ${stations.map(s => `<option value="${escapeHtml(s.city)} (${s.code})"></option>`).join('')}
+        </datalist>
+        <div class="yb-field">
+          <label for="yt-date">Journey Date</label>
+          <input id="yt-date" class="yb-input ${gate.fieldErrors['yt-date'] ? 'is-invalid' : ''}" type="date" min="${today}" max="${maxDate}" value="${escapeHtml(trainState.date)}" ${fieldInvalidAttrs(gate, 'yt-date')} />
+          ${renderFieldError(gate, 'yt-date')}
+        </div>
+        <div class="yb-field">
+          <label for="yt-quota">Quota &amp; Class</label>
+          <div style="display:flex; gap:6px;">
+            <select id="yt-quota" class="yb-select">
+              ${TRAINS_CONFIG.quotas.map(q => `<option value="${q.id}" ${trainState.quota === q.id ? 'selected' : ''}>${escapeHtml(q.label)}</option>`).join('')}
+            </select>
+            <select id="yt-class" class="yb-select">
+              <option value="ALL" ${trainState.trainClass === 'ALL' ? 'selected' : ''}>All Classes</option>
+              ${TRAINS_CONFIG.classes.map(c => `<option value="${c.id}" ${trainState.trainClass === c.id ? 'selected' : ''}>${c.id}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary" id="yt-search-btn" style="min-height:44px;" ${isBusy ? 'disabled' : ''}>${isBusy ? 'Searching...' : 'Search Trains'}</button>
+      </div>
+      ${gate.summaryError ? `<div class="yb-error-banner" role="alert" aria-live="polite">${escapeHtml(gate.summaryError)}</div>` : ''}
+      ${renderStaleHint(gate)}
+    </div>
+  `;
+
+  if (gate.phase === 'idle' || gate.phase === 'stale') {
+    return `<div style="display:flex; flex-direction:column; gap:var(--space-md);">${formHtml}</div>`;
+  }
+  if (gate.phase === 'loading' || gate.phase === 'error') {
+    return `<div style="display:flex; flex-direction:column; gap:var(--space-md);">${formHtml}${renderSearchLiveStatus(gate, 'trains')}</div>`;
+  }
+
+  const snap = gate.snapshot;
+  const results = gate.results;
 
   return `
     <div style="display:flex; flex-direction:column; gap:var(--space-md);">
-      <div class="yb-search-sticky" role="search" aria-label="Train search">
-        <div class="yb-trip-type-row">
-          <strong>Indian Railways Search (IRCTC-style Demo)</strong>
-          <span class="yb-ist-note">Times in IST · Fares in INR</span>
-        </div>
-        <div class="yb-search-grid one-way">
-          <div class="yb-field">
-            <label for="yt-from">From Station</label>
-            <select id="yt-from" class="yb-select">
-              ${stations.map(s => `<option value="${s.code}" ${trainState.from === s.code ? 'selected' : ''}>${escapeHtml(s.city)} (${s.code})</option>`).join('')}
-            </select>
-          </div>
-          <button type="button" class="yb-swap-btn" id="yt-swap" aria-label="Swap stations">⇄</button>
-          <div class="yb-field">
-            <label for="yt-to">To Station</label>
-            <select id="yt-to" class="yb-select">
-              ${stations.map(s => `<option value="${s.code}" ${trainState.to === s.code ? 'selected' : ''}>${escapeHtml(s.city)} (${s.code})</option>`).join('')}
-            </select>
-          </div>
-          <div class="yb-field">
-            <label for="yt-date">Journey Date</label>
-            <input id="yt-date" class="yb-input" type="date" min="${today}" value="${escapeHtml(trainState.date)}" />
-          </div>
-          <div class="yb-field">
-            <label for="yt-quota">Quota &amp; Class</label>
-            <div style="display:flex; gap:6px;">
-              <select id="yt-quota" class="yb-select">
-                ${TRAINS_CONFIG.quotas.map(q => `<option value="${q.id}" ${trainState.quota === q.id ? 'selected' : ''}>${escapeHtml(q.label)}</option>`).join('')}
-              </select>
-              <select id="yt-class" class="yb-select">
-                <option value="ALL">All Classes</option>
-                ${TRAINS_CONFIG.classes.map(c => `<option value="${c.id}" ${trainState.trainClass === c.id ? 'selected' : ''}>${c.id}</option>`).join('')}
-              </select>
-            </div>
-          </div>
-          <button type="button" class="btn btn-primary" id="yt-search-btn" style="min-height:44px;">Search Trains</button>
-        </div>
-        ${trainState.error ? `<div class="yb-error-banner" role="alert">${escapeHtml(trainState.error)}</div>` : ''}
-      </div>
-
-      <h2 class="yb-results-count">Trains (${results.length}) · ${escapeHtml(trainState.from)} → ${escapeHtml(trainState.to)}</h2>
+      ${formHtml}
+      <h2 class="yb-results-count" aria-live="polite">Trains (${results.length}) · ${escapeHtml(snap.from)} → ${escapeHtml(snap.to)}</h2>
       ${results.length ? results.map(tr => `
         <article class="yb-breakdown-box" data-train-card="${escapeHtml(tr.id)}">
           <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; align-items:center;">
@@ -80,7 +174,7 @@ export function renderTrainsSection(opts = {}) {
               <strong style="font-family:var(--font-display); font-size:1.1rem;">${escapeHtml(tr.number)} · ${escapeHtml(tr.name)}</strong>
               <div class="yb-airport-sub">${escapeHtml(tr.from)} ${escapeHtml(tr.depTime)} IST → ${escapeHtml(tr.to)} ${escapeHtml(tr.arrTime)} IST · ${escapeHtml(tr.duration)}</div>
             </div>
-            <span class="yb-chip">${escapeHtml(trainState.quota)} Quota</span>
+            <span class="yb-chip">${escapeHtml(snap.quota)} Quota</span>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:10px; margin-top:6px;">
             ${tr.classOptions.map(opt => {
@@ -102,9 +196,9 @@ export function renderTrainsSection(opts = {}) {
           </div>
         </article>
       `).join('') : `
-        <div class="yb-empty-state">
+        <div class="yb-empty-state" role="status" aria-live="polite">
           <h3 style="margin:0; font-family:var(--font-display);">No direct trains found</h3>
-          <p style="margin:0; color:var(--color-text-secondary);">Try popular corridors like NDLS → JP, NDLS → MMCT, MAS → SBC, or NDLS → BSB.</p>
+          <p style="margin:0; color:var(--color-text-secondary);">Try another date or popular corridors like NDLS → JP, NDLS → MMCT, MAS → SBC, or NDLS → BSB.</p>
         </div>
       `}
     </div>
@@ -130,7 +224,7 @@ function renderTrainModal() {
         <div class="yb-modal-header">
           <div>
             <strong style="font-family:var(--font-display);">${escapeHtml(m.train.number)} ${escapeHtml(m.train.name)} (${escapeHtml(m.opt.classId)})</strong>
-            <div class="yb-airport-sub">${escapeHtml(m.train.from)} → ${escapeHtml(m.train.to)} · ${escapeHtml(trainState.date)} · ${escapeHtml(m.opt.status)}</div>
+            <div class="yb-airport-sub">${escapeHtml(m.train.from)} → ${escapeHtml(m.train.to)} · ${escapeHtml(m.snap.date)} · ${escapeHtml(m.opt.status)}</div>
           </div>
           <button type="button" class="btn btn-secondary" id="yt-modal-close" style="min-height:34px;">Close</button>
         </div>
@@ -227,8 +321,8 @@ function renderTrainModal() {
     m.ticket = bookTrainTicket({
       train: m.train,
       classId: m.opt.classId,
-      quota: trainState.quota,
-      date: trainState.date,
+      quota: m.snap.quota,
+      date: m.snap.date,
       passengers: [{ fullName: m.paxName.trim(), idType: m.idType, idNumber: m.idNumber.trim() }],
       berthPref: m.berthPref,
       breakdown: bd,
@@ -242,28 +336,55 @@ function renderTrainModal() {
 
 export function bindTrainsEvents(rootEl) {
   if (!rootEl) return;
+  const markStaleIfActive = () => {
+    if (trainState.gate.phase !== 'idle' && trainState.gate.phase !== 'stale') {
+      markGateStale(trainState.gate);
+      if (trainState.onChanged) trainState.onChanged();
+    }
+  };
+  rootEl.querySelector('#yt-from')?.addEventListener('input', e => {
+    trainState.from = e.target.value;
+    clearGateFieldError(trainState.gate, 'yt-from');
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yt-to')?.addEventListener('input', e => {
+    trainState.to = e.target.value;
+    clearGateFieldError(trainState.gate, 'yt-to');
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yt-date')?.addEventListener('change', e => {
+    trainState.date = e.target.value;
+    clearGateFieldError(trainState.gate, 'yt-date');
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yt-quota')?.addEventListener('change', e => {
+    trainState.quota = e.target.value;
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yt-class')?.addEventListener('change', e => {
+    trainState.trainClass = e.target.value;
+    markStaleIfActive();
+  });
   rootEl.querySelector('#yt-swap')?.addEventListener('click', () => {
     [trainState.from, trainState.to] = [trainState.to, trainState.from];
+    markStaleIfActive();
     if (trainState.onChanged) trainState.onChanged();
   });
-  rootEl.querySelector('#yt-search-btn')?.addEventListener('click', () => {
-    trainState.from = rootEl.querySelector('#yt-from')?.value || 'NDLS';
-    trainState.to = rootEl.querySelector('#yt-to')?.value || 'JP';
-    trainState.date = rootEl.querySelector('#yt-date')?.value || getTodayISTDateString(2);
-    trainState.quota = rootEl.querySelector('#yt-quota')?.value || 'GN';
-    trainState.trainClass = rootEl.querySelector('#yt-class')?.value || 'ALL';
-    trainState.error = trainState.from === trainState.to ? 'Origin and destination stations cannot be the same.' : '';
-    if (trainState.onChanged) trainState.onChanged();
-  });
+  rootEl.querySelector('#yt-search-btn')?.addEventListener('click', runTrainSearch);
+  rootEl.querySelector('[data-gate-retry]')?.addEventListener('click', runTrainSearch);
+
   rootEl.querySelectorAll('[data-book-train]').forEach(btn => {
     btn.addEventListener('click', () => {
+      const snap = trainState.gate.snapshot;
+      if (!snap) return;
       const trId = btn.getAttribute('data-book-train');
       const clsId = btn.getAttribute('data-train-cls');
-      const tr = searchTrains({ from: trainState.from, to: trainState.to, date: trainState.date, quota: trainState.quota }).find(x => x.id === trId);
+      const tr = trainState.gate.results.find(x => x.id === trId);
       const opt = tr?.classOptions.find(c => c.classId === clsId);
       if (!tr || !opt) return;
       trainState.modal = {
         train: tr,
+        snap,
         opt,
         paxName: '',
         berthPref: 'Lower',

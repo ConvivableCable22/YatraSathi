@@ -647,6 +647,15 @@
       </p>
 
       <form id="auth-form" novalidate>
+        <div class="modal-form-group" id="auth-role-group">
+          <span class="modal-label" id="auth-role-label">Login as</span>
+          <div role="radiogroup" aria-labelledby="auth-role-label" style="display:flex; gap:8px; margin-top:4px;">
+            <button type="button" class="btn btn-primary" data-auth-role="user" aria-checked="true" role="radio" style="flex:1; min-height:36px; padding:6px 10px; font-size:0.84rem;">User</button>
+            <button type="button" class="btn btn-secondary" data-auth-role="agent" aria-checked="false" role="radio" style="flex:1; min-height:36px; padding:6px 10px; font-size:0.84rem;">Agent</button>
+            <button type="button" class="btn btn-secondary" data-auth-role="admin" aria-checked="false" role="radio" style="flex:1; min-height:36px; padding:6px 10px; font-size:0.84rem;">Admin</button>
+          </div>
+        </div>
+
         <div class="modal-form-group" id="name-group">
           <label class="modal-label" for="user-name">Your Full Name</label>
           <input class="modal-input" type="text" id="user-name" placeholder="e.g. Arnav Sharma" autocomplete="name" aria-describedby="user-name-error">

@@ -3,10 +3,43 @@ import { readStore, writeStore } from '../shared/storage.js';
 import { EXPERTS_CONFIG } from './config.js';
 import { MOCK_EXPERTS } from './mockExperts.js';
 
+let serverApprovedExperts = [];
+let lastExpertsSyncAt = 0;
+let expertsSyncInFlight = null;
+
+export function syncApprovedExpertsFromServer(onLoaded) {
+  if (typeof fetch !== 'function') return;
+  const now = Date.now();
+  if (now - lastExpertsSyncAt < 15000 || expertsSyncInFlight) return;
+  expertsSyncInFlight = fetch('/api/experts', { credentials: 'include' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (data?.ok && Array.isArray(data.experts)) {
+        lastExpertsSyncAt = Date.now();
+        const prevIds = serverApprovedExperts.map(e => e.id).join(',');
+        serverApprovedExperts = data.experts;
+        const nextIds = serverApprovedExperts.map(e => e.id).join(',');
+        if (prevIds !== nextIds && typeof onLoaded === 'function') {
+          onLoaded();
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      expertsSyncInFlight = null;
+    });
+}
+
 export function getAllExperts() {
   const custom = readStore(EXPERTS_CONFIG.storageKeys.customExperts, []);
   const extraReviewsMap = readStore(EXPERTS_CONFIG.storageKeys.reviews, {});
-  const merged = [...custom, ...MOCK_EXPERTS];
+  const seenIds = new Set();
+  const merged = [];
+  for (const exp of [...serverApprovedExperts, ...custom, ...MOCK_EXPERTS]) {
+    if (!exp || !exp.id || seenIds.has(exp.id)) continue;
+    seenIds.add(exp.id);
+    merged.push(exp);
+  }
 
   return merged.map(exp => {
     const addedReviews = extraReviewsMap[exp.id] || [];
@@ -44,6 +77,7 @@ export function searchExperts({
   if (qCity) {
     list = list.filter(exp =>
       exp.city.toLowerCase().includes(qCity) ||
+      (Array.isArray(exp.cities) && exp.cities.some(c => String(c).toLowerCase().includes(qCity))) ||
       exp.name.toLowerCase().includes(qCity) ||
       exp.bio.toLowerCase().includes(qCity)
     );
@@ -68,9 +102,9 @@ export function searchExperts({
     if (sortBy === 'rating') return b.rating - a.rating;
     if (sortBy === 'price') return a.startingPriceINR - b.startingPriceINR;
     if (sortBy === 'response') return (a.responseMins || 30) - (b.responseMins || 30);
-    // recommended: verified + rating + response
-    const scoreA = (a.verified ? 1 : 0) + a.rating - (a.responseMins || 30) / 100;
-    const scoreB = (b.verified ? 1 : 0) + b.rating - (b.responseMins || 30) / 100;
+    // recommended: verified + rating + bounded Pro boost + response
+    const scoreA = (a.verified ? 1 : 0) + a.rating + Number(a.rankingBoost || 0) - (a.responseMins || 30) / 100;
+    const scoreB = (b.verified ? 1 : 0) + b.rating + Number(b.rankingBoost || 0) - (b.responseMins || 30) / 100;
     return scoreB - scoreA;
   });
 

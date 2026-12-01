@@ -103,6 +103,26 @@
     return '';
   }
 
+  function authFetch(path, options = {}, timeoutMs = 12000) {
+    const base = getApiBase();
+    const method = String(options.method || 'GET').toUpperCase();
+    const headers = Object.assign({}, options.headers || {});
+    if (method !== 'GET' && method !== 'HEAD') {
+      headers['X-Yatra-CSRF'] = '1';
+      if (options.body && !headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+    }
+    return fetchWithTimeout(
+      base + path,
+      Object.assign({}, options, {
+        headers,
+        credentials: base ? 'include' : 'same-origin',
+      }),
+      timeoutMs
+    );
+  }
+
   // --- 4. Accessible Auth Modal Management ---
   function clearAuthErrors() {
     const formErr = document.getElementById('auth-form-error');
@@ -131,13 +151,35 @@
     if (errEl) errEl.textContent = message;
   }
 
+  let selectedAuthRole = 'user';
+  const roleLabel = document.getElementById('auth-role-label');
+  const roleButtons = Array.from(document.querySelectorAll('[data-auth-role]'));
+
+  function setSelectedRole(role) {
+    selectedAuthRole = role || 'user';
+    roleButtons.forEach((btn) => {
+      const active = btn.getAttribute('data-auth-role') === selectedAuthRole;
+      btn.classList.toggle('btn-primary', active);
+      btn.classList.toggle('btn-secondary', !active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  roleButtons.forEach((btn) => {
+    btn.addEventListener('click', () => setSelectedRole(btn.getAttribute('data-auth-role')));
+  });
+
   function setAuthMode(mode) {
     clearAuthErrors();
     const passwordInput = document.getElementById('user-password');
     const forgotBtn = document.getElementById('btn-open-forgot-password');
     const forgotForm = document.getElementById('forgot-password-form');
+    const adminRoleBtn = document.querySelector('[data-auth-role="admin"]');
     if (forgotForm) forgotForm.style.display = 'none';
     if (authForm) authForm.style.display = 'block';
+    if (roleLabel) roleLabel.textContent = mode === 'signin' ? 'Login as' : 'Sign up as';
+    if (adminRoleBtn) adminRoleBtn.style.display = mode === 'signin' ? '' : 'none';
+    if (mode !== 'signin' && selectedAuthRole === 'admin') setSelectedRole('user');
 
     if (mode === 'signin') {
       tabSigninBtn.classList.add('active');
@@ -323,25 +365,73 @@
           return;
         }
 
-        // Better Auth (Cloudflare Workers + D1)
+        // Role-aware Auth (Admin/Agent via /api/auth/login|signup; User via Better Auth with role-auth fallback)
         if (authForm.dataset.submitting === '1') return;
         authForm.dataset.submitting = '1';
         try {
           authSubmitBtn.disabled = true;
           authSubmitBtn.textContent = isSignUp ? 'Creating Account...' : 'Signing In...';
-          const endpoint = getApiBase() + (isSignUp ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email');
+
+          if (selectedAuthRole === 'admin' || selectedAuthRole === 'agent') {
+            const endpoint = isSignUp ? '/api/auth/signup' : '/api/auth/login';
+            const payload = isSignUp
+              ? { name: displayName, email: email, password: password, role: 'agent', agentDetails: { city: 'Jaipur', category: 'Guided Tours' } }
+              : { email: email, password: password, loginAs: selectedAuthRole };
+            const resp = await authFetch(endpoint, {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            }, 12000);
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.ok) {
+              throw new Error(data.message || data.error || 'Authentication failed. Please verify your details.');
+            }
+            if (data.user?.role === 'admin') {
+              authSubmitBtn.textContent = 'Entering Admin Portal...';
+              window.location.href = 'admin.html';
+              return;
+            }
+            if (data.user?.role === 'agent') {
+              if (data.user?.status !== 'active') {
+                window.location.href = 'agent.html';
+                return;
+              }
+              authSubmitBtn.textContent = 'Entering Agent Portal...';
+              window.location.href = 'agent.html';
+              return;
+            }
+            authSubmitBtn.textContent = 'Entering Workspace...';
+            window.location.href = 'app.html';
+            return;
+          }
+
+          const endpoint = isSignUp ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email';
           const payload = isSignUp
             ? { name: displayName, email: email, password: password }
             : { email: email, password: password };
 
-          const resp = await fetchWithTimeout(endpoint, {
+          let resp = await authFetch(endpoint, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
             body: JSON.stringify(payload)
           }, 12000);
-          const contentType = resp.headers.get('content-type') || '';
-          const data = contentType.includes('application/json') ? await resp.json().catch(() => ({})) : {};
+          let contentType = resp.headers.get('content-type') || '';
+          let data = contentType.includes('application/json') ? await resp.json().catch(() => ({})) : {};
+
+          if (!isSignUp && !resp.ok) {
+            const fallbackResp = await authFetch('/api/auth/login', {
+              method: 'POST',
+              body: JSON.stringify({ email: email, password: password, loginAs: 'user' })
+            }, 12000);
+            const fbData = await fallbackResp.json().catch(() => ({}));
+            if (fallbackResp.ok && fbData.ok) {
+              authSubmitBtn.textContent = 'Entering Workspace...';
+              window.location.href = 'app.html';
+              return;
+            }
+            if (fbData.code === 'ROLE_MISMATCH') {
+              throw new Error(fbData.message);
+            }
+          }
+
           if (!resp.ok) {
             if (!contentType.includes('application/json') && (resp.status === 404 || resp.status === 405)) {
               throw new Error('Auth API unavailable on this port. Open the local Wrangler server (http://127.0.0.1:8787/index.html).');
@@ -418,9 +508,8 @@
           btnSendReset.textContent = 'Processing...';
         }
         try {
-          const resp = await fetch(getApiBase() + '/api/auth/forgot-password', {
+          const resp = await authFetch('/api/auth/forgot-password', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email })
           });
           const data = await resp.json().catch(() => ({}));
@@ -464,6 +553,18 @@
         errMsg = 'Google sign-in verification email delivery timed out. Please try clicking Continue with Google again.';
       } else if (authErrorFromUrl === 'email_not_verified') {
         errMsg = 'Your Google account email must be verified before signing in to YatraSathi.';
+      } else if (authErrorFromUrl === 'role_requires_password_login') {
+        errMsg = 'This email is registered as an Agent or Admin. Please select your role above and sign in with your email and password.';
+      } else if (authErrorFromUrl === 'agent_pending') {
+        errMsg = 'Verification pending — your Local Agent application is awaiting admin approval.';
+      } else if (authErrorFromUrl === 'agent_rejected') {
+        errMsg = 'Your Local Agent application was rejected. Please sign in with email and password to review or reapply.';
+      } else if (authErrorFromUrl === 'account_suspended') {
+        errMsg = 'This account has been suspended by an administrator.';
+      } else if (authErrorFromUrl === 'google_not_agent') {
+        errMsg = 'This email is registered as a standard User, not an Agent. Select User to sign in.';
+      } else if (authErrorFromUrl === 'agent_signups_disabled') {
+        errMsg = 'New Local Agent signups are currently paused by the administrator.';
       }
       showFormError(errMsg);
     }
@@ -513,10 +614,8 @@
           btnVerifyGoogleOtp.textContent = 'Verifying...';
         }
         try {
-          const resp = await fetchWithTimeout(getApiBase() + '/api/auth/google-otp/verify', {
+          const resp = await authFetch('/api/auth/google-otp/verify', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
             body: JSON.stringify({ code })
           }, 10000);
           const data = await resp.json().catch(() => ({}));
@@ -553,10 +652,8 @@
           btnResendGoogleOtp.disabled = true;
           btnResendGoogleOtp.textContent = 'Sending...';
           try {
-            const resp = await fetchWithTimeout(getApiBase() + '/api/auth/google-otp/resend', {
+            const resp = await authFetch('/api/auth/google-otp/resend', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include'
             }, 10000);
             const data = await resp.json().catch(() => ({}));
             if (googleOtpStatusEl) {
@@ -604,9 +701,8 @@
           btnCompleteReset.textContent = 'Updating...';
         }
         try {
-          const resp = await fetch(getApiBase() + '/api/auth/reset-password', {
+          const resp = await authFetch('/api/auth/reset-password', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token: resetTokenFromUrl, newPassword })
           });
           const data = await resp.json().catch(() => ({}));
@@ -697,10 +793,25 @@
         btnGoogle.textContent = 'Connecting to Google...';
         let navigating = false;
         try {
-          const resp = await fetchWithTimeout(getApiBase() + '/api/auth/sign-in/social', {
+          const activeRoleBtn = document.querySelector('[data-auth-role][aria-checked="true"]');
+          const chosenRole = activeRoleBtn ? activeRoleBtn.getAttribute('data-auth-role') : 'user';
+          if (chosenRole === 'admin') {
+            showToast('Admin accounts must sign in with email and password.');
+            return;
+          }
+
+          const intentResp = await authFetch('/api/auth/google-intent', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
+            body: JSON.stringify({ role: chosenRole })
+          }, 8000);
+          if (!intentResp.ok) {
+            const intentData = await intentResp.json().catch(() => ({}));
+            showToast((intentData && intentData.message) || 'Could not initialize Google sign-in.');
+            return;
+          }
+
+          const resp = await authFetch('/api/auth/sign-in/social', {
+            method: 'POST',
             body: JSON.stringify({
               provider: 'google',
               callbackURL: '/app.html',

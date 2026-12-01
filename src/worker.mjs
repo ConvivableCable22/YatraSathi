@@ -18,15 +18,31 @@ import {
   runOutboxAndLeaseSweeper,
   sha256Hex
 } from './email/dispatcher.mjs';
-import { handleWorkspaceRequest } from './workspace.mjs';
+import { handlePublicShareRequest, handleWorkspaceRequest } from './workspace.mjs';
+import { handleReviewsRequest } from './reviews.mjs';
 import { handlePaymentsRequest, handlePublicConfig } from './integrations.mjs';
 import { handleGoogleOtpRequest, interceptGoogleOAuthCallback } from './otp.mjs';
+import {
+  handleRoleAuthRequest,
+  resolveRoleAuthSession,
+  requireAuth,
+  requireRole,
+  checkCsrf,
+  writeAuditLog
+} from './role-auth.mjs';
+import { handleAdminRequest, handlePublicExpertsList } from './admin.mjs';
+import { handleAgentRequest, handleUserExpertsRequest } from './agent.mjs';
 
 export async function resolveSessionUser(request, env, deps = {}) {
   const getSessionFn = deps.getSession;
   if (typeof getSessionFn === 'function') {
     const res = await getSessionFn(request, env);
     return res && res.user ? res.user : null;
+  }
+
+  const roleSession = await resolveRoleAuthSession(request, env);
+  if (roleSession && roleSession.user) {
+    return roleSession.user;
   }
 
   const origin = new URL(request.url).origin;
@@ -186,11 +202,232 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/auth/')) {
+      const roleAuthResp = await handleRoleAuthRequest(request, env);
+      if (roleAuthResp) {
+        return withCors(roleAuthResp, corsOrigin);
+      }
       const t0 = Date.now();
       const auth = createAuth(env, url.origin);
       const resp = await auth.handler(request);
       console.log('[AuthTiming]', JSON.stringify({ event: 'worker_auth_route', route: url.pathname, method: request.method, status: resp.status, durationMs: Date.now() - t0 }));
       return withCors(resp, corsOrigin);
+    }
+
+    if (url.pathname === '/api/announcements/active' && request.method === 'GET') {
+      const sessionUser = await resolveSessionUser(request, env).catch(() => null);
+      const isAgent = sessionUser?.role === 'agent';
+      const audiences = isAgent ? ['all', 'agents'] : ['all'];
+      const placeholders = audiences.map(() => '?').join(',');
+      const res = await env.DB.prepare(
+        `SELECT id, title, message, target_audience, created_at
+         FROM announcements
+         WHERE active = 1 AND target_audience IN (${placeholders})
+         ORDER BY created_at DESC LIMIT 5`
+      ).bind(...audiences).all().catch(() => ({ results: [] }));
+      return withCors(new Response(JSON.stringify({ ok: true, announcements: res?.results || [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname === '/api/experts' && request.method === 'GET') {
+      return withCors(await handlePublicExpertsList(env), corsOrigin);
+    }
+
+    const expViewMatch = url.pathname.match(/^\/api\/experts\/([^/]+)\/view$/);
+    if (expViewMatch && request.method === 'POST') {
+      const expertId = decodeURIComponent(expViewMatch[1]);
+      const prof = await env.DB.prepare(`SELECT user_id, cities_json FROM agent_profiles WHERE id = ?`).bind(expertId).first().catch(() => null);
+      if (prof) {
+        let firstCity = '';
+        try { const arr = JSON.parse(prof.cities_json || '[]'); firstCity = arr[0] || ''; } catch {}
+        await env.DB.prepare(
+          `INSERT INTO agent_profile_views (id, agent_user_id, expert_id, city, viewed_at) VALUES (?, ?, ?, ?, ?)`
+        ).bind(crypto.randomUUID(), prof.user_id, expertId, firstCity, new Date().toISOString()).run().catch(() => {});
+      }
+      return withCors(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname.startsWith('/api/experts/requests') || url.pathname.startsWith('/api/experts/quotes')) {
+      return withCors(await handleUserExpertsRequest(request, env), corsOrigin);
+    }
+
+    if (url.pathname === '/api/reports' && request.method === 'POST') {
+      const check = await requireAuth(request, env);
+      if (!check.ok) return withCors(check.response, corsOrigin);
+      const csrf = checkCsrf(request, env);
+      if (!csrf.ok) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const body = await request.json().catch(() => ({}));
+      const targetType = body.targetType === 'post' ? 'post' : 'review';
+      const targetId = String(body.targetId || '').trim();
+      const authorUserId = String(body.authorUserId || '').trim();
+      const reason = String(body.reason || '').trim();
+      if (!targetId || !authorUserId || reason.length < 3) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'INVALID_INPUT', message: 'targetId, authorUserId, and reason are required.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const nowIso = new Date().toISOString();
+      const existing = await env.DB.prepare(
+        `SELECT id, report_count FROM content_reports WHERE target_type = ? AND target_id = ?`
+      ).bind(targetType, targetId).first();
+      if (existing) {
+        await env.DB.prepare(
+          `UPDATE content_reports SET report_count = report_count + 1, reason = ?, updated_at = ? WHERE id = ?`
+        ).bind(reason, nowIso, existing.id).run();
+        return withCors(new Response(JSON.stringify({ ok: true, id: existing.id, reportCount: Number(existing.report_count) + 1 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const repId = crypto.randomUUID();
+      await env.DB.prepare(
+        `INSERT INTO content_reports
+          (id, target_type, target_id, author_user_id, content_title, content_excerpt, reporter_user_id, reason, report_count, moderation_status, moderation_reason, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'open', '', ?, ?)`
+      ).bind(
+        repId,
+        targetType,
+        targetId,
+        authorUserId,
+        String(body.contentTitle || '').slice(0, 120),
+        String(body.contentExcerpt || '').slice(0, 300),
+        check.user.id,
+        reason,
+        nowIso,
+        nowIso
+      ).run();
+      return withCors(new Response(JSON.stringify({ ok: true, id: repId, reportCount: 1 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname === '/api/notifications' && request.method === 'GET') {
+      const check = await requireAuth(request, env);
+      if (!check.ok) return withCors(check.response, corsOrigin);
+      const res = await env.DB.prepare(
+        `SELECT id, type, title, message, is_read, created_at
+         FROM notifications WHERE user_id = ?
+         ORDER BY created_at DESC LIMIT 20`
+      ).bind(check.user.id).all().catch(() => ({ results: [] }));
+      return withCors(new Response(JSON.stringify({ ok: true, notifications: res?.results || [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    const notifReadMatch = url.pathname.match(/^\/api\/notifications\/([^/]+)\/read$/);
+    if (notifReadMatch && request.method === 'POST') {
+      const check = await requireAuth(request, env);
+      if (!check.ok) return withCors(check.response, corsOrigin);
+      const csrf = checkCsrf(request, env);
+      if (!csrf.ok) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const notifId = decodeURIComponent(notifReadMatch[1]);
+      await env.DB.prepare(`UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?`)
+        .bind(notifId, check.user.id).run();
+      return withCors(new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname === '/api/agent/reapply' && request.method === 'POST') {
+      const check = await requireAuth(request, env);
+      if (!check.ok) return withCors(check.response, corsOrigin);
+      const csrf = checkCsrf(request, env);
+      if (!csrf.ok) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      if (check.user.role !== 'agent') {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'FORBIDDEN', message: 'Only agent accounts can reapply.' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      if (check.user.status !== 'rejected') {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'INVALID_STATE', message: 'Only rejected agent applications can reapply.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const body = await request.json().catch(() => ({}));
+      const details = body.agentDetails && typeof body.agentDetails === 'object' ? body.agentDetails : {};
+      const nowIso = new Date().toISOString();
+      await env.DB.prepare(
+        `UPDATE agent_applications
+         SET status = 'pending', details_json = ?, review_reason = '', updated_at = ?
+         WHERE user_id = ?`
+      ).bind(JSON.stringify(details), nowIso, check.user.id).run();
+      await env.DB.prepare(`UPDATE users SET status = 'pending', status_reason = '' WHERE id = ?`)
+        .bind(check.user.id).run();
+      await writeAuditLog(env, {
+        actorId: check.user.id,
+        action: 'agent.reapply',
+        target: check.user.id,
+        details: { city: details.city || '', category: details.category || '' }
+      });
+      return withCors(new Response(JSON.stringify({ ok: true, status: 'pending', message: 'Application resubmitted for admin review.' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname === '/api/agent/status' && request.method === 'GET') {
+      const check = await requireRole(request, env, ['agent', 'admin']);
+      if (!check.ok) return withCors(check.response, corsOrigin);
+      return withCors(new Response(JSON.stringify({ ok: true, role: check.user.role }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname.startsWith('/api/agent/')) {
+      return withCors(await handleAgentRequest(request, env), corsOrigin);
+    }
+
+    if (url.pathname === '/api/admin/status' && request.method === 'GET') {
+      const check = await requireRole(request, env, 'admin');
+      if (!check.ok) return withCors(check.response, corsOrigin);
+      return withCors(new Response(JSON.stringify({ ok: true, role: check.user.role }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname.startsWith('/api/admin/')) {
+      return withCors(await handleAdminRequest(request, env), corsOrigin);
+    }
+
+    const publicShareApiMatch = url.pathname.match(/^\/api\/public\/share\/([^/]+)$/);
+    if (publicShareApiMatch && request.method === 'GET') {
+      return withCors(await handlePublicShareRequest(request, env, decodeURIComponent(publicShareApiMatch[1]), true), corsOrigin);
+    }
+
+    const publicSharePageMatch = url.pathname.match(/^\/share\/([^/]+)$/);
+    if (publicSharePageMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+      return await handlePublicShareRequest(request, env, decodeURIComponent(publicSharePageMatch[1]), false);
+    }
+
+    if (url.pathname.startsWith('/api/reviews/')) {
+      return withCors(await handleReviewsRequest(request, env), corsOrigin);
     }
 
     if (url.pathname.startsWith('/api/workspace/')) {

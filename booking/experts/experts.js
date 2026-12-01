@@ -3,6 +3,7 @@ import { getTodayISTDateString, validateUpiVpa, validateLuhn } from '../shared/v
 import { EXPERTS_CONFIG } from './config.js';
 import {
   getAllExperts,
+  syncApprovedExpertsFromServer,
   getExpertById,
   searchExperts,
   getSavedExpertIds,
@@ -182,7 +183,7 @@ function renderFindExperts() {
                   <span class="yb-chip">★ ${exp.rating} (${exp.reviewCount})</span>
                   <span class="yb-chip">${esc(exp.responseTime)}</span>
                   ${(exp.badges || []).map(b => `
-                    <span class="yb-chip ${b === 'Verified' ? 'ye-badge-verified' : b === 'Top Rated' ? 'ye-badge-top' : ''}">${esc(b)}</span>
+                    <span class="yb-chip ${b === 'Verified' ? 'ye-badge-verified' : b === 'Top Rated' ? 'ye-badge-top' : ''}" ${b === 'Featured' ? 'style="background:var(--color-brand-saffron); color:var(--color-brand-ink); font-weight:800;"' : ''}>${esc(b)}</span>
                   `).join('')}
                 </div>
 
@@ -327,6 +328,23 @@ function renderQuotesTab() {
 }
 
 function renderBecomeExpertTab() {
+  return `
+    <div class="yb-breakdown-box" style="gap:12px;">
+      <span class="yb-chip" style="background:var(--color-brand-saffron); color:var(--color-brand-ink); align-self:flex-start;">Partner Portal</span>
+      <h2 class="yb-results-count" style="margin:0;">Local Expert Onboarding &amp; Profile</h2>
+      <p class="yb-airport-sub" style="margin:0;">
+        Partner profiles, services, and quote management now live in the dedicated <strong>YatraSathi Agent Portal</strong>.
+        Sign up or sign in as an <strong>Agent</strong> to manage your D1 listing in Find Experts.
+      </p>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:4px;">
+        <a href="/agent.html" class="btn btn-primary">Open Agent Portal →</a>
+        <a href="/index.html" class="btn btn-secondary">Apply as Local Agent</a>
+      </div>
+    </div>
+  `;
+}
+
+function renderBecomeExpertTabLegacyUnused() {
   const partner = getPartnerProfile();
   if (!partner) {
     return `
@@ -714,6 +732,8 @@ export function renderExpertsSection(subTab, opts = {}) {
   expertsState.onChanged = opts.onChanged || null;
   expertsState.showToast = opts.showToast || null;
   expertsState.onNavigateExpertsTab = opts.onNavigateExpertsTab || null;
+
+  syncApprovedExpertsFromServer(() => notifyChange());
 
   let body = '';
   if (subTab === 'find') body = renderFindExperts();

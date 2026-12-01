@@ -427,9 +427,10 @@ export async function generateGeminiJaipurOptions({ selectedPlaceIds, durationDa
   };
 
   const systemPrompt = [
-    `Create TWO concise ${daysCount}-day Jaipur itineraries using ONLY place IDs from "places".`,
-    'option1: balanced order; option2: different pace or order. Short title + 1-line summary.',
-    'Rules: use ONLY ids from places; return days 1..N; leave extra days empty; no coords or extra text.'
+    `Create TWO slightly different ${daysCount}-day Jaipur itineraries using ONLY place IDs from "places".`,
+    'option1: classic heritage-first morning pace with a clear title & 1-line summary.',
+    'option2: alternative relaxed/sunset & local-experience pace with a different stop order or day split, plus its own distinct title & 1-line summary.',
+    'Rules: option1 and option2 must differ in stop order or day grouping; use ONLY ids from places; return days 1..N; leave extra days empty; no coords or extra text.'
   ].join('\n');
 
   const parsed = await callGeminiJson(

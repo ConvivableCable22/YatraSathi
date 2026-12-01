@@ -17,5 +17,6 @@ export const TRAINS_CONFIG = {
     { id: 'SS', label: 'Senior Citizen (SS)', mult: 0.85 },
   ],
   berthPreferences: ['No Preference', 'Lower', 'Middle', 'Upper', 'Side Lower', 'Side Upper'],
+  advanceBookingDays: 120,
   convenienceFeeINR: 35,
 };

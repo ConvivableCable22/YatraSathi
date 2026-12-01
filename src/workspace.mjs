@@ -16,6 +16,7 @@ import {
   validateStateAndDestinations
 } from './destinations.mjs';
 import { generateGeminiItinerary, generateGeminiJaipurOptions, suggestJaipurPlaces } from './gemini.mjs';
+import { checkCsrf } from './role-auth.mjs';
 
 const VALID_TRIP_STATUSES = new Set(['planning', 'upcoming', 'active', 'completed', 'archived']);
 const VALID_EXPENSE_CATEGORIES = new Set(['transport', 'stay', 'food', 'activities', 'other']);
@@ -298,8 +299,19 @@ async function handleBootstrap(sessionUser, env) {
     role: r.role || 'Owner'
   }));
 
+  const noteCountRes = await db
+    .prepare(`SELECT trip_id, COUNT(*) AS cnt FROM trip_notes WHERE user_id = ? GROUP BY trip_id`)
+    .bind(userId)
+    .all()
+    .catch(() => ({ results: [] }));
+  const noteCountsByTripId = {};
+  for (const r of noteCountRes.results || []) {
+    noteCountsByTripId[r.trip_id] = Number(r.cnt || 0);
+  }
+
   return jsonResponse({
     ok: true,
+    noteCountsByTripId,
     user: {
       id: userId,
       name: (profileRow && profileRow.display_name) || sessionUser.name || '',
@@ -351,9 +363,27 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+    const csrf = checkCsrf(request, env);
+    if (!csrf.ok) {
+      return jsonResponse({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }, 403);
+    }
+  }
   const db = env.DB;
   const userId = sessionUser.id;
   const now = Date.now();
+
+  // Ensure role-auth users have a matching parent row in `user` for workspace foreign keys
+  if (sessionUser.email) {
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .bind(userId, sessionUser.name || sessionUser.email, sessionUser.email, sessionUser.emailVerified ? 1 : 0, now, now)
+      .run()
+      .catch(() => {});
+  }
 
   if (path === '/api/workspace/bootstrap' && method === 'GET') {
     return handleBootstrap(sessionUser, env);
@@ -420,6 +450,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       db.prepare(`DELETE FROM itinerary_items WHERE created_by = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM expenses WHERE created_by = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM booking_notes WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM trip_notes WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM trip_members WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM trips WHERE owner_id = ?`).bind(userId),
       db.prepare(`DELETE FROM user WHERE id = ?`).bind(userId)
@@ -613,6 +644,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
         db.prepare(`DELETE FROM itinerary_items WHERE trip_id = ?`).bind(tripId),
         db.prepare(`DELETE FROM expenses WHERE trip_id = ?`).bind(tripId),
         db.prepare(`DELETE FROM booking_notes WHERE trip_id = ?`).bind(tripId),
+        db.prepare(`DELETE FROM trip_notes WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
         db.prepare(`DELETE FROM activity_events WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
         db.prepare(`UPDATE trip_reviews SET trip_id = NULL WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
         db.prepare(`DELETE FROM bookings WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
@@ -1218,6 +1250,10 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
   }
 
   if (path === '/api/workspace/reviews' && method === 'POST') {
+    const revSetting = await db.prepare(`SELECT value_json FROM platform_settings WHERE key = 'review_posting_enabled'`).first().catch(() => null);
+    if (revSetting && revSetting.value_json === 'false') {
+      return jsonResponse({ ok: false, code: 'REVIEW_POSTING_DISABLED', message: 'Review posting is currently paused by the administrator.' }, 403);
+    }
     const body = await request.json().catch(() => ({}));
     const title = String(body.title || '').trim().slice(0, 120);
     const reviewBody = String(body.body || '').trim().slice(0, 2000);
@@ -1365,5 +1401,535 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     }
   }
 
+  // --- Private Personal Notes (Owner-Only, Trip-Verified) ---
+  async function verifyUserOwnsTrip(tripId, tripType = 'planner') {
+    const ownedTrip = await db.prepare(`SELECT id FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).first();
+    if (ownedTrip) return true;
+    if (tripType && tripType !== 'planner') {
+      const ownedBooking = await db.prepare(`SELECT id FROM bookings WHERE id = ? AND user_id = ?`).bind(tripId, userId).first();
+      if (ownedBooking) return true;
+    }
+    return false;
+  }
+
+  function mapTripNoteRow(r) {
+    let checklist = [];
+    try {
+      const parsed = JSON.parse(r.checklist_json || '[]');
+      if (Array.isArray(parsed)) checklist = parsed;
+    } catch {}
+    return {
+      id: r.id,
+      tripId: r.trip_id,
+      tripType: r.trip_type || 'planner',
+      title: r.title || '',
+      body: r.body || '',
+      checklist,
+      pinned: Boolean(r.pinned),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  }
+
+  if (path === '/api/workspace/notes' && method === 'GET') {
+    const tripId = String(url.searchParams.get('tripId') || '').trim();
+    const tripType = String(url.searchParams.get('tripType') || 'planner').trim();
+    const q = String(url.searchParams.get('q') || '').trim().toLowerCase();
+    if (!tripId) {
+      return jsonResponse({ ok: false, code: 'TRIP_ID_REQUIRED', message: 'tripId is required.' }, 400);
+    }
+    const owns = await verifyUserOwnsTrip(tripId, tripType);
+    if (!owns) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+    const where = [`user_id = ?`, `trip_id = ?`];
+    const params = [userId, tripId];
+    if (q) {
+      where.push(`(LOWER(title) LIKE ? OR LOWER(body) LIKE ? OR LOWER(checklist_json) LIKE ?)`);
+      params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+    }
+    const res = await db
+      .prepare(
+        `SELECT id, user_id, trip_id, trip_type, title, body, checklist_json, pinned, created_at, updated_at
+         FROM trip_notes
+         WHERE ${where.join(' AND ')}
+         ORDER BY pinned DESC, updated_at DESC`
+      )
+      .bind(...params)
+      .all();
+    return jsonResponse({ ok: true, notes: (res.results || []).map(mapTripNoteRow) });
+  }
+
+  if (path === '/api/workspace/notes' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const tripId = String(body.tripId || '').trim();
+    const tripType = String(body.tripType || 'planner').trim().slice(0, 32) || 'planner';
+    const title = String(body.title || '').trim().slice(0, 120);
+    const text = String(body.body || '').slice(0, 2000);
+    const pinned = body.pinned ? 1 : 0;
+    const checklist = Array.isArray(body.checklist)
+      ? body.checklist
+          .map(item => ({
+            id: String(item?.id || crypto.randomUUID()).slice(0, 48),
+            text: String(item?.text || '').trim().slice(0, 200),
+            done: Boolean(item?.done),
+            category: String(item?.category || 'todo').trim().slice(0, 24),
+          }))
+          .filter(item => item.text)
+          .slice(0, 50)
+      : [];
+
+    if (!tripId) {
+      return jsonResponse({ ok: false, code: 'TRIP_ID_REQUIRED', message: 'tripId is required.' }, 400);
+    }
+    const owns = await verifyUserOwnsTrip(tripId, tripType);
+    if (!owns) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+
+    const noteId = `note_${crypto.randomUUID().slice(0, 12)}`;
+    const nowIso = new Date().toISOString();
+    await db
+      .prepare(
+        `INSERT INTO trip_notes (id, user_id, trip_id, trip_type, title, body, checklist_json, pinned, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(noteId, userId, tripId, tripType, title || 'Untitled Note', text, JSON.stringify(checklist), pinned, nowIso, nowIso)
+      .run();
+
+    const row = await db.prepare(`SELECT * FROM trip_notes WHERE id = ? AND user_id = ?`).bind(noteId, userId).first();
+    return jsonResponse({ ok: true, note: mapTripNoteRow(row) }, 201);
+  }
+
+  const noteMatch = path.match(/^\/api\/workspace\/notes\/([^/]+)$/);
+  if (noteMatch) {
+    const noteId = decodeURIComponent(noteMatch[1]);
+    const existing = await db.prepare(`SELECT * FROM trip_notes WHERE id = ? AND user_id = ?`).bind(noteId, userId).first();
+    if (!existing) {
+      return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Note not found or access denied.' }, 404);
+    }
+
+    if (method === 'PUT') {
+      const body = await request.json().catch(() => ({}));
+      const title = body.title !== undefined ? String(body.title || '').trim().slice(0, 120) : existing.title;
+      const text = body.body !== undefined ? String(body.body || '').slice(0, 2000) : existing.body;
+      const pinned = body.pinned !== undefined ? (body.pinned ? 1 : 0) : existing.pinned;
+      const checklist = body.checklist !== undefined
+        ? (Array.isArray(body.checklist)
+            ? body.checklist
+                .map(item => ({
+                  id: String(item?.id || crypto.randomUUID()).slice(0, 48),
+                  text: String(item?.text || '').trim().slice(0, 200),
+                  done: Boolean(item?.done),
+                  category: String(item?.category || 'todo').trim().slice(0, 24),
+                }))
+                .filter(item => item.text)
+                .slice(0, 50)
+            : [])
+        : JSON.parse(existing.checklist_json || '[]');
+      const nowIso = new Date().toISOString();
+
+      await db
+        .prepare(
+          `UPDATE trip_notes
+           SET title = ?, body = ?, checklist_json = ?, pinned = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?`
+        )
+        .bind(title || 'Untitled Note', text, JSON.stringify(checklist), pinned, nowIso, noteId, userId)
+        .run();
+
+      const updated = await db.prepare(`SELECT * FROM trip_notes WHERE id = ? AND user_id = ?`).bind(noteId, userId).first();
+      return jsonResponse({ ok: true, note: mapTripNoteRow(updated) });
+    }
+
+    if (method === 'DELETE') {
+      await db.prepare(`DELETE FROM trip_notes WHERE id = ? AND user_id = ?`).bind(noteId, userId).run();
+      return jsonResponse({ ok: true, deletedNoteId: noteId });
+    }
+  }
+
+  // Export & Share (Personal notes NEVER included in share; export includes only if includeNotes=1 & owner)
+  const tripExportMatch = path.match(/^\/api\/workspace\/trips\/([^/]+)\/(export|share)$/);
+  if (tripExportMatch && method === 'GET') {
+    const tripId = decodeURIComponent(tripExportMatch[1]);
+    const mode = tripExportMatch[2];
+    const trip = await db.prepare(`SELECT * FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).first();
+    if (!trip) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+    const itemsRes = await db
+      .prepare(`SELECT day_key, time_label, duration_label, title, location, estimated_cost_paise FROM itinerary_items WHERE trip_id = ? ORDER BY sort_order ASC`)
+      .bind(tripId)
+      .all();
+
+    const payload = {
+      ok: true,
+      trip: {
+        id: trip.id,
+        name: trip.name,
+        destination: trip.destination,
+        startDate: trip.start_date,
+        endDate: trip.end_date,
+        travelers: Number(trip.travelers || 1),
+        budgetINR: Number(trip.budget_inr || 0),
+      },
+      itinerary: itemsRes.results || [],
+    };
+
+    if (mode === 'export' && url.searchParams.get('includeNotes') === '1') {
+      const notesRes = await db
+        .prepare(`SELECT title, body, checklist_json, pinned, updated_at FROM trip_notes WHERE trip_id = ? AND user_id = ? ORDER BY pinned DESC, updated_at DESC`)
+        .bind(tripId, userId)
+        .all();
+      payload.personalNotes = (notesRes.results || []).map(r => ({
+        title: r.title,
+        body: r.body,
+        checklist: JSON.parse(r.checklist_json || '[]'),
+        pinned: Boolean(r.pinned),
+        updatedAt: r.updated_at,
+      }));
+    }
+
+    return jsonResponse(payload);
+  }
+
+  const tripRouteMatch = path.match(/^\/api\/workspace\/trips\/([^/]+)\/route$/);
+  if (tripRouteMatch && (method === 'PUT' || method === 'PATCH')) {
+    const tripId = decodeURIComponent(tripRouteMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const selectedRouteId = ['scenic', 'direct'].includes(body.selectedRouteId) ? body.selectedRouteId : null;
+    if (!selectedRouteId) {
+      return jsonResponse({ ok: false, code: 'INVALID_ROUTE', message: 'selectedRouteId must be scenic or direct.' }, 400);
+    }
+    const updRes = await db
+      .prepare(`UPDATE trips SET selected_route_id = ?, updated_at = ? WHERE id = ? AND owner_id = ?`)
+      .bind(selectedRouteId, now, tripId, userId)
+      .run();
+    if (!updRes?.meta?.changes) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+    return jsonResponse({ ok: true, selectedRouteId });
+  }
+
+  // Share Links Management (authenticated owner only)
+  const shareLinksCollectionMatch = path.match(/^\/api\/workspace\/trips\/([^/]+)\/share-links$/);
+  if (shareLinksCollectionMatch) {
+    const tripId = decodeURIComponent(shareLinksCollectionMatch[1]);
+    const trip = await db.prepare(`SELECT id, owner_id FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).first();
+    if (!trip) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+    await ensureShareLinksTable(db);
+    const nowIso = new Date().toISOString();
+
+    if (method === 'GET') {
+      const rows = await db
+        .prepare(
+          `SELECT id, token, label, expires_at, revoked_at, created_at
+           FROM trip_share_links
+           WHERE trip_id = ? AND user_id = ? AND revoked_at IS NULL
+             AND (expires_at IS NULL OR expires_at > ?)
+           ORDER BY created_at DESC`
+        )
+        .bind(tripId, userId, nowIso)
+        .all();
+      const origin = url.origin;
+      const links = (rows.results || []).map(r => ({
+        id: r.id,
+        token: r.token,
+        shareUrl: `${origin}/share/${encodeURIComponent(r.token)}`,
+        label: r.label || '',
+        expiresAt: r.expires_at || null,
+        createdAt: r.created_at,
+      }));
+      return jsonResponse({ ok: true, links });
+    }
+
+    if (method === 'POST') {
+      const countRow = await db
+        .prepare(`SELECT COUNT(*) AS cnt FROM itinerary_items WHERE trip_id = ?`)
+        .bind(tripId)
+        .first();
+      if (!countRow || Number(countRow.cnt || 0) === 0) {
+        return jsonResponse({
+          ok: false,
+          code: 'NO_ITINERARY',
+          message: 'Generate and save an itinerary before creating a share link.',
+        }, 400);
+      }
+      const body = await request.json().catch(() => ({}));
+      const label = String(body.label || '').trim().slice(0, 80);
+      let expiresAt = null;
+      if (body.expiresInHours !== undefined && body.expiresInHours !== null && Number(body.expiresInHours) > 0) {
+        const hrs = Math.min(24 * 365, Math.max(1, Number(body.expiresInHours)));
+        expiresAt = new Date(Date.now() + hrs * 3600 * 1000).toISOString();
+      } else if (body.expiresInDays !== undefined && body.expiresInDays !== null && Number(body.expiresInDays) > 0) {
+        const days = Math.min(365, Math.max(1, Number(body.expiresInDays)));
+        expiresAt = new Date(Date.now() + days * 86400 * 1000).toISOString();
+      }
+      const token = generateShareToken();
+      const id = crypto.randomUUID();
+      await db
+        .prepare(
+          `INSERT INTO trip_share_links (id, token, trip_id, user_id, label, expires_at, revoked_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`
+        )
+        .bind(id, token, tripId, userId, label, expiresAt, nowIso)
+        .run();
+
+      return jsonResponse({
+        ok: true,
+        link: {
+          id,
+          token,
+          shareUrl: `${url.origin}/share/${encodeURIComponent(token)}`,
+          label,
+          expiresAt,
+          createdAt: nowIso,
+        },
+      }, 201);
+    }
+  }
+
+  const shareLinkItemMatch = path.match(/^\/api\/workspace\/trips\/([^/]+)\/share-links\/([^/]+?)(?:\/(revoke))?$/);
+  if (shareLinkItemMatch && (method === 'DELETE' || (method === 'POST' && shareLinkItemMatch[3] === 'revoke'))) {
+    const tripId = decodeURIComponent(shareLinkItemMatch[1]);
+    const linkId = decodeURIComponent(shareLinkItemMatch[2]);
+    const trip = await db.prepare(`SELECT id FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).first();
+    if (!trip) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+    await ensureShareLinksTable(db);
+    const nowIso = new Date().toISOString();
+    const res = await db
+      .prepare(`UPDATE trip_share_links SET revoked_at = ? WHERE id = ? AND trip_id = ? AND user_id = ? AND revoked_at IS NULL`)
+      .bind(nowIso, linkId, tripId, userId)
+      .run();
+    if (!res.meta?.changes) {
+      return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Share link not found or already revoked.' }, 404);
+    }
+    return jsonResponse({ ok: true, revokedId: linkId });
+  }
+
   return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Workspace endpoint not found.' }, 404);
+}
+
+async function ensureShareLinksTable(db) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS trip_share_links (
+        id TEXT PRIMARY KEY,
+        token TEXT NOT NULL UNIQUE,
+        trip_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        expires_at TEXT DEFAULT NULL,
+        revoked_at TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL
+      )`
+    )
+    .run()
+    .catch(() => {});
+}
+
+function generateShareToken() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function escapeHtmlShare(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderShareUnavailableHtml() {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Link not available — YatraSathi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700;800&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #FFFBF2; color: #111827; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .card { max-width: 460px; width: 100%; background: #FFFFFF; border: 2px solid #111827; border-radius: 16px; box-shadow: 4px 4px 0 #111827; padding: 32px 24px; text-align: center; }
+    .brand { display: inline-flex; align-items: center; gap: 8px; font-family: 'Fraunces', serif; font-weight: 800; font-size: 1.2rem; color: #EA580C; margin-bottom: 16px; }
+    h1 { font-family: 'Fraunces', serif; font-size: 1.6rem; margin: 0 0 10px; }
+    p { color: #4B5563; line-height: 1.55; margin: 0 0 22px; font-size: 0.95rem; }
+    .btn { display: inline-block; background: #EA580C; color: #FFFFFF; text-decoration: none; font-weight: 700; padding: 11px 20px; border-radius: 10px; border: 2px solid #111827; box-shadow: 2px 2px 0 #111827; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">YatraSathi</div>
+    <h1>Link not available</h1>
+    <p>This shared itinerary link has expired, been revoked by its owner, or does not exist.</p>
+    <a class="btn" href="/">Explore YatraSathi</a>
+  </main>
+</body>
+</html>`;
+}
+
+export async function handlePublicShareRequest(request, env, token, isApi = false) {
+  const db = env.DB;
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken || cleanToken.length < 16 || cleanToken.length > 128) {
+    if (isApi) {
+      return jsonResponse({ ok: false, code: 'LINK_UNAVAILABLE', message: 'Link not available.' }, 404);
+    }
+    return new Response(renderShareUnavailableHtml(), {
+      status: 404,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+
+  await ensureShareLinksTable(db);
+  const row = await db
+    .prepare(
+      `SELECT l.trip_id, l.expires_at, l.revoked_at, t.name, t.destination, t.start_date, t.end_date, t.travelers, t.selected_route_id
+       FROM trip_share_links l
+       JOIN trips t ON t.id = l.trip_id
+       WHERE l.token = ?`
+    )
+    .bind(cleanToken)
+    .first();
+
+  const isExpired = row?.expires_at ? new Date(row.expires_at).getTime() <= Date.now() : false;
+  if (!row || row.revoked_at || isExpired) {
+    if (isApi) {
+      return jsonResponse({ ok: false, code: 'LINK_UNAVAILABLE', message: 'Link not available.' }, 404);
+    }
+    return new Response(renderShareUnavailableHtml(), {
+      status: 404,
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+
+  const itemsRes = await db
+    .prepare(
+      `SELECT day_key, time_label, duration_label, title, location
+       FROM itinerary_items
+       WHERE trip_id = ?
+       ORDER BY sort_order ASC`
+    )
+    .bind(row.trip_id)
+    .all();
+
+  const routeLabel = row.selected_route_id === 'direct'
+    ? 'Route B — Faster Direct'
+    : (row.selected_route_id === 'scenic' ? 'Route A — Scenic Heritage' : '');
+
+  const safeTrip = {
+    name: row.name,
+    destination: row.destination,
+    startDate: row.start_date || '',
+    endDate: row.end_date || '',
+    travelers: Number(row.travelers || 1),
+    selectedRoute: routeLabel,
+  };
+  const safeItinerary = (itemsRes.results || []).map(it => ({
+    dayKey: it.day_key || 'Day 1',
+    timeLabel: it.time_label || '',
+    durationLabel: it.duration_label || '',
+    title: it.title || '',
+    location: it.location || '',
+  }));
+
+  if (isApi) {
+    return jsonResponse({ ok: true, trip: safeTrip, itinerary: safeItinerary });
+  }
+
+  const byDay = new Map();
+  for (const item of safeItinerary) {
+    const key = item.dayKey || 'Day 1';
+    if (!byDay.has(key)) byDay.set(key, []);
+    byDay.get(key).push(item);
+  }
+
+  const daysHtml = Array.from(byDay.entries()).map(([dayKey, items]) => {
+    const rowsHtml = items.map(it => `
+      <li class="stop">
+        <div class="stop-time">${escapeHtmlShare(it.timeLabel || 'Flexible')}${it.durationLabel ? ` · ${escapeHtmlShare(it.durationLabel)}` : ''}</div>
+        <div class="stop-title">${escapeHtmlShare(it.title)}</div>
+        ${it.location ? `<div class="stop-loc">${escapeHtmlShare(it.location)}</div>` : ''}
+      </li>
+    `).join('');
+    return `
+      <section class="day-card">
+        <h2>${escapeHtmlShare(dayKey)}</h2>
+        <ul class="stop-list">${rowsHtml}</ul>
+      </section>
+    `;
+  }).join('') || '<p class="empty">No itinerary stops have been added yet.</p>';
+
+  const dateRange = safeTrip.startDate && safeTrip.endDate
+    ? `${escapeHtmlShare(safeTrip.startDate)} to ${escapeHtmlShare(safeTrip.endDate)}`
+    : (safeTrip.startDate ? `From ${escapeHtmlShare(safeTrip.startDate)}` : 'Flexible dates');
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtmlShare(safeTrip.name)} — Shared Itinerary | YatraSathi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@700;800&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: #FFFBF2; color: #111827; padding: 24px 16px 48px; }
+    .container { max-width: 760px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+    .brand { font-family: 'Fraunces', serif; font-weight: 800; font-size: 1.25rem; color: #EA580C; text-decoration: none; }
+    .badge { font-size: 0.78rem; font-weight: 700; background: #FFEDD5; color: #9A3412; border: 1.5px solid #111827; padding: 4px 10px; border-radius: 999px; }
+    .hero { background: #FFFFFF; border: 2px solid #111827; border-radius: 16px; box-shadow: 4px 4px 0 #111827; padding: 22px; margin-bottom: 20px; }
+    .hero h1 { font-family: 'Fraunces', serif; margin: 0 0 8px; font-size: clamp(1.5rem, 3vw, 2rem); }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px 18px; color: #4B5563; font-size: 0.92rem; font-weight: 600; }
+    .day-card { background: #FFFFFF; border: 2px solid #111827; border-radius: 14px; box-shadow: 3px 3px 0 #111827; padding: 18px 20px; margin-bottom: 16px; }
+    .day-card h2 { font-family: 'Fraunces', serif; font-size: 1.15rem; margin: 0 0 12px; color: #EA580C; border-bottom: 1.5px dashed #E5E7EB; padding-bottom: 8px; }
+    .stop-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+    .stop { padding-left: 12px; border-left: 3px solid #EA580C; }
+    .stop-time { font-size: 0.8rem; font-weight: 700; color: #6B7280; text-transform: uppercase; letter-spacing: 0.03em; }
+    .stop-title { font-weight: 700; font-size: 1rem; margin-top: 2px; }
+    .stop-loc { font-size: 0.86rem; color: #4B5563; margin-top: 2px; }
+    .footer { text-align: center; margin-top: 28px; color: #6B7280; font-size: 0.84rem; }
+    .footer a { color: #EA580C; font-weight: 700; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <a class="brand" href="/">YatraSathi</a>
+      <span class="badge">Shared Itinerary</span>
+    </div>
+    <header class="hero">
+      <h1>${escapeHtmlShare(safeTrip.name)}</h1>
+      <div class="meta">
+        <span>Destination: ${escapeHtmlShare(safeTrip.destination)}</span>
+        <span>Dates: ${dateRange}</span>
+        <span>Travellers: ${safeTrip.travelers}</span>
+        ${safeTrip.selectedRoute ? `<span>Route: ${escapeHtmlShare(safeTrip.selectedRoute)}</span>` : ''}
+      </div>
+    </header>
+    <main>${daysHtml}</main>
+    <footer class="footer">
+      Planned with <a href="/">YatraSathi</a> · Read-only shared itinerary
+    </footer>
+  </div>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+  });
 }

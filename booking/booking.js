@@ -16,6 +16,16 @@ import {
   renderMockPaymentFields,
   validateAndSummarizePayment,
 } from './shared/ui.js';
+import {
+  createSearchGate,
+  clearGateFieldError,
+  markGateStale,
+  submitSearchGate,
+  renderFieldError,
+  fieldInvalidAttrs,
+  renderStaleHint,
+  renderSearchLiveStatus,
+} from './shared/searchGate.js';
 import { AIRLINES } from './mockFlights.js';
 import {
   getAirports,
@@ -59,14 +69,13 @@ const bookingState = {
   expertsTab: 'find', // experts: 'find' | 'requests' | 'quotes' | 'become'
   tripType: 'one-way', // 'one-way' | 'round-trip' | 'multi-city'
   legs: [
-    { from: 'DEL', to: 'BOM', date: getTodayISTDateString(2) },
+    { from: '', fromText: '', to: '', toText: '', date: '' },
   ],
-  returnDate: getTodayISTDateString(5),
+  returnDate: '',
   passengers: { adults: 1, children: 0, infants: 0 },
   cabin: 'Economy',
   travellersPopoverOpen: false,
-  searchError: '',
-  loading: false,
+  flightGate: createSearchGate(),
   activeLegIndex: 0,
   selectedFlights: {}, // legIndex -> flight
   sortBy: 'best',
@@ -115,18 +124,18 @@ function getTotalPax() {
   return bookingState.passengers.adults + bookingState.passengers.children;
 }
 
-function getEffectiveLegs() {
-  if (bookingState.tripType === 'one-way') {
-    return [bookingState.legs[0]];
+function getEffectiveLegs(legsSource = bookingState.legs, tripType = bookingState.tripType, returnDate = bookingState.returnDate) {
+  if (tripType === 'one-way') {
+    return [legsSource[0]];
   }
-  if (bookingState.tripType === 'round-trip') {
-    const out = bookingState.legs[0];
+  if (tripType === 'round-trip') {
+    const out = legsSource[0];
     return [
       out,
-      { from: out.to, to: out.from, date: bookingState.returnDate },
+      { from: out.to, to: out.from, date: returnDate },
     ];
   }
-  return bookingState.legs;
+  return legsSource;
 }
 
 // showToast imported from ./shared/ui.js
@@ -155,59 +164,144 @@ export function renderNextFlightCard() {
   `;
 }
 
-function validateSearch() {
+function resolveAirportCode(rawText, storedCode = '') {
+  if (storedCode && getAirportByCode(storedCode)) return storedCode;
+  const raw = String(rawText || '').trim();
+  if (!raw) return '';
+  const paren = /\(([A-Za-z]{3})\)/.exec(raw);
+  if (paren && getAirportByCode(paren[1])) return paren[1].toUpperCase();
+  const exactCode = getAirportByCode(raw);
+  if (exactCode) return exactCode.code;
+  const byCity = getAirports().find(a => a.city.toLowerCase() === raw.toLowerCase());
+  return byCity ? byCity.code : '';
+}
+
+function validateFlightSearch() {
   const today = getTodayISTDateString(0);
-  const { adults, infants } = bookingState.passengers;
-  if (infants > adults) {
-    return 'Number of infants cannot exceed number of adults.';
+  const fieldErrors = {};
+  let firstInvalidId = '';
+  const addErr = (id, msg) => {
+    if (!fieldErrors[id]) fieldErrors[id] = msg;
+    if (!firstInvalidId) firstInvalidId = id;
+  };
+
+  const { adults, children, infants } = bookingState.passengers;
+  const totalPax = adults + children;
+  if (totalPax < 1 || totalPax > 9) {
+    addErr('yb-travellers-toggle', 'Select between 1 and 9 travellers.');
+  } else if (infants > adults) {
+    addErr('yb-travellers-toggle', 'Infants cannot exceed adults.');
   }
-  const legs = getEffectiveLegs();
-  for (let i = 0; i < legs.length; i += 1) {
-    const leg = legs[i];
-    if (!getAirportByCode(leg.from) || !getAirportByCode(leg.to)) {
-      return `Please select valid airports for Leg ${i + 1}.`;
+
+  const rawLegs = bookingState.tripType === 'multi-city' ? bookingState.legs : [bookingState.legs[0]];
+  const resolvedLegs = [];
+
+  for (let i = 0; i < rawLegs.length; i += 1) {
+    const leg = rawLegs[i];
+    const fromId = `yb-ac-${i}-from`;
+    const toId = `yb-ac-${i}-to`;
+    const dateId = `yb-date-${i}`;
+
+    const fromCode = resolveAirportCode(leg.fromText, leg.from);
+    const toCode = resolveAirportCode(leg.toText, leg.to);
+
+    if (!String(leg.fromText || leg.from || '').trim()) {
+      addErr(fromId, "Choose where you're flying from.");
+    } else if (!fromCode) {
+      addErr(fromId, 'Select a valid departure airport from the list.');
     }
-    if (leg.from === leg.to) {
-      return `Origin and destination cannot be the same (Leg ${i + 1}).`;
+
+    if (!String(leg.toText || leg.to || '').trim()) {
+      addErr(toId, "Choose where you're flying to.");
+    } else if (!toCode) {
+      addErr(toId, 'Select a valid arrival airport from the list.');
+    } else if (fromCode && fromCode === toCode) {
+      addErr(toId, 'Arrival airport must be different from departure.');
     }
-    if (!leg.date || leg.date < today) {
-      return `Travel date cannot be in the past (Leg ${i + 1}).`;
+
+    if (!leg.date) {
+      addErr(dateId, 'Choose a departure date.');
+    } else if (leg.date < today) {
+      addErr(dateId, 'Departure date cannot be in the past.');
+    } else if (i > 0 && rawLegs[i - 1].date && leg.date < rawLegs[i - 1].date) {
+      addErr(dateId, 'Must be on or after the previous leg date.');
+    }
+
+    resolvedLegs.push({ from: fromCode, to: toCode, date: leg.date });
+  }
+
+  if (bookingState.tripType === 'round-trip') {
+    const depDate = rawLegs[0].date;
+    if (!bookingState.returnDate) {
+      addErr('yb-return-date', 'Choose a return date.');
+    } else if (bookingState.returnDate < today) {
+      addErr('yb-return-date', 'Return date cannot be in the past.');
+    } else if (depDate && bookingState.returnDate < depDate) {
+      addErr('yb-return-date', 'Return date must be on or after departure.');
     }
   }
-  if (bookingState.tripType === 'round-trip' && bookingState.returnDate < bookingState.legs[0].date) {
-    return 'Return date cannot be earlier than departure date.';
+
+  if (firstInvalidId) {
+    return { ok: false, fieldErrors, firstInvalidId, summaryError: fieldErrors[firstInvalidId] };
   }
-  return '';
+
+  return {
+    ok: true,
+    snapshot: {
+      tripType: bookingState.tripType,
+      legs: getEffectiveLegs(resolvedLegs, bookingState.tripType, bookingState.returnDate),
+      cabin: bookingState.cabin,
+      passengers: { ...bookingState.passengers },
+      paxCount: totalPax,
+    },
+  };
 }
 
 function runSearch(resetSelections = true) {
-  const err = validateSearch();
-  bookingState.searchError = err;
-  if (err) {
-    render();
-    return;
-  }
   if (resetSelections) {
     bookingState.selectedFlights = {};
     bookingState.activeLegIndex = 0;
   }
-  bookingState.loading = true;
-  render();
-  setTimeout(() => {
-    bookingState.loading = false;
-    render();
-  }, 220);
+  submitSearchGate(bookingState.flightGate, {
+    validate: validateFlightSearch,
+    focusRoot: () => bookingState.rootEl,
+    onUpdate: () => render(),
+    execute: snap => new Promise((resolve, reject) => {
+      setTimeout(() => {
+        try {
+          if (typeof window !== 'undefined' && window.sessionStorage?.getItem('yatra_sim_search_error') === '1') {
+            window.sessionStorage.removeItem('yatra_sim_search_error');
+            throw new Error('Simulated flight search error. Please retry.');
+          }
+          const legResults = snap.legs.map(leg => searchFlightsForLeg({
+            from: leg.from,
+            to: leg.to,
+            date: leg.date,
+            cabin: snap.cabin,
+            passengers: snap.paxCount,
+          }));
+          const dateStrips = snap.legs.map(leg => get7DayLowestFares(leg.from, leg.to, leg.date, snap.cabin));
+          resolve({ items: legResults.flat(), extra: { legResults, dateStrips } });
+        } catch (err) {
+          reject(err);
+        }
+      }, 220);
+    }),
+  });
 }
 
-function renderAirportField(legIdx, fieldKey, label, codeValue) {
-  const airport = getAirportByCode(codeValue);
-  const display = airport ? `${airport.city} (${airport.code})` : codeValue;
+function renderAirportField(legIdx, fieldKey, label, leg) {
+  const codeValue = leg[fieldKey];
+  const textValue = leg[`${fieldKey}Text`];
+  const airport = codeValue ? getAirportByCode(codeValue) : null;
+  const display = textValue !== undefined && textValue !== '' ? textValue : (airport ? `${airport.city} (${airport.code})` : '');
+  const fieldId = `yb-ac-${legIdx}-${fieldKey}`;
   return `
     <div class="yb-field" data-ac-wrap="${legIdx}-${fieldKey}">
-      <label for="yb-ac-${legIdx}-${fieldKey}">${label}</label>
+      <label for="${fieldId}">${label}</label>
       <input
-        id="yb-ac-${legIdx}-${fieldKey}"
-        class="yb-input yb-ac-input"
+        id="${fieldId}"
+        class="yb-input yb-ac-input ${bookingState.flightGate.fieldErrors[fieldId] ? 'is-invalid' : ''}"
         type="text"
         value="${escapeHtml(display)}"
         data-leg="${legIdx}"
@@ -216,8 +310,10 @@ function renderAirportField(legIdx, fieldKey, label, codeValue) {
         role="combobox"
         aria-expanded="false"
         aria-autocomplete="list"
+        ${fieldInvalidAttrs(bookingState.flightGate, fieldId)}
         placeholder="City or airport code"
       />
+      ${renderFieldError(bookingState.flightGate, fieldId)}
     </div>
   `;
 }
@@ -226,17 +322,20 @@ function renderSearchBar() {
   const today = getTodayISTDateString(0);
   const totalPax = getTotalPax() + bookingState.passengers.infants;
   const paxSummary = `${totalPax} Traveller${totalPax > 1 ? 's' : ''} · ${bookingState.cabin}`;
+  const gate = bookingState.flightGate;
+  const isBusy = gate.phase === 'loading';
 
   let legsHtml = '';
   if (bookingState.tripType === 'multi-city') {
     legsHtml = bookingState.legs.map((leg, idx) => `
       <div class="yb-search-grid multi-leg">
-        ${renderAirportField(idx, 'from', `From (Leg ${idx + 1})`, leg.from)}
+        ${renderAirportField(idx, 'from', `From (Leg ${idx + 1})`, leg)}
         <button type="button" class="yb-swap-btn" data-swap-leg="${idx}" aria-label="Swap origin and destination for leg ${idx + 1}">⇄</button>
-        ${renderAirportField(idx, 'to', `To (Leg ${idx + 1})`, leg.to)}
+        ${renderAirportField(idx, 'to', `To (Leg ${idx + 1})`, leg)}
         <div class="yb-field">
           <label for="yb-date-${idx}">Departure</label>
-          <input id="yb-date-${idx}" class="yb-input yb-leg-date" type="date" min="${today}" value="${escapeHtml(leg.date)}" data-leg="${idx}" />
+          <input id="yb-date-${idx}" class="yb-input yb-leg-date ${gate.fieldErrors[`yb-date-${idx}`] ? 'is-invalid' : ''}" type="date" min="${today}" value="${escapeHtml(leg.date)}" data-leg="${idx}" ${fieldInvalidAttrs(gate, `yb-date-${idx}`)} />
+          ${renderFieldError(gate, `yb-date-${idx}`)}
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           ${bookingState.legs.length > 2 ? `<button type="button" class="btn btn-secondary" data-remove-leg="${idx}" style="min-height:44px;">✕</button>` : ''}
@@ -248,28 +347,33 @@ function renderSearchBar() {
     const isRound = bookingState.tripType === 'round-trip';
     legsHtml = `
       <div class="yb-search-grid ${isRound ? '' : 'one-way'}">
-        ${renderAirportField(0, 'from', 'From', leg.from)}
+        ${renderAirportField(0, 'from', 'From', leg)}
         <button type="button" class="yb-swap-btn" data-swap-leg="0" aria-label="Swap origin and destination">⇄</button>
-        ${renderAirportField(0, 'to', 'To', leg.to)}
+        ${renderAirportField(0, 'to', 'To', leg)}
         <div class="yb-field">
           <label for="yb-date-0">Departure</label>
-          <input id="yb-date-0" class="yb-input yb-leg-date" type="date" min="${today}" value="${escapeHtml(leg.date)}" data-leg="0" />
+          <input id="yb-date-0" class="yb-input yb-leg-date ${gate.fieldErrors['yb-date-0'] ? 'is-invalid' : ''}" type="date" min="${today}" value="${escapeHtml(leg.date)}" data-leg="0" ${fieldInvalidAttrs(gate, 'yb-date-0')} />
+          ${renderFieldError(gate, 'yb-date-0')}
         </div>
         ${isRound ? `
           <div class="yb-field">
             <label for="yb-return-date">Return</label>
-            <input id="yb-return-date" class="yb-input" type="date" min="${escapeHtml(leg.date || today)}" value="${escapeHtml(bookingState.returnDate)}" />
+            <input id="yb-return-date" class="yb-input ${gate.fieldErrors['yb-return-date'] ? 'is-invalid' : ''}" type="date" min="${escapeHtml(leg.date || today)}" value="${escapeHtml(bookingState.returnDate)}" ${fieldInvalidAttrs(gate, 'yb-return-date')} />
+            ${renderFieldError(gate, 'yb-return-date')}
           </div>
         ` : ''}
         <div class="yb-field">
-          <label>Travellers & Cabin</label>
-          <button type="button" class="yb-travellers-btn" id="yb-travellers-toggle" aria-expanded="${bookingState.travellersPopoverOpen}">
+          <label>Travellers &amp; Cabin</label>
+          <button type="button" class="yb-travellers-btn ${gate.fieldErrors['yb-travellers-toggle'] ? 'is-invalid' : ''}" id="yb-travellers-toggle" aria-expanded="${bookingState.travellersPopoverOpen}" ${fieldInvalidAttrs(gate, 'yb-travellers-toggle')}>
             <span>${escapeHtml(paxSummary)}</span>
             <span aria-hidden="true">▾</span>
           </button>
+          ${renderFieldError(gate, 'yb-travellers-toggle')}
           ${bookingState.travellersPopoverOpen ? renderTravellersPopover() : ''}
         </div>
-        <button type="button" class="btn btn-primary" id="yb-search-submit" style="min-height:44px; padding:0 20px;">Search Flights</button>
+        <button type="button" class="btn btn-primary" id="yb-search-submit" style="min-height:44px; padding:0 20px;" ${isBusy ? 'disabled' : ''}>
+          ${isBusy ? 'Searching...' : 'Search Flights'}
+        </button>
       </div>
     `;
   }
@@ -298,10 +402,13 @@ function renderSearchBar() {
             </button>
             ${bookingState.travellersPopoverOpen ? renderTravellersPopover() : ''}
           </div>
-          <button type="button" class="btn btn-primary" id="yb-search-submit" style="min-height:44px; padding:0 24px;">Search Multi-city</button>
+          <button type="button" class="btn btn-primary" id="yb-search-submit" style="min-height:44px; padding:0 24px;" ${isBusy ? 'disabled' : ''}>
+            ${isBusy ? 'Searching...' : 'Search Multi-city'}
+          </button>
         </div>
       ` : ''}
-      ${bookingState.searchError ? `<div class="yb-error-banner" role="alert">${escapeHtml(bookingState.searchError)}</div>` : ''}
+      ${gate.summaryError ? `<div class="yb-error-banner" role="alert" aria-live="polite">${escapeHtml(gate.summaryError)}</div>` : ''}
+      ${renderStaleHint(gate)}
     </div>
   `;
 }
@@ -460,30 +567,35 @@ function renderFlightCard(flight, isSelected) {
 }
 
 function renderSearchTab() {
-  const legs = getEffectiveLegs();
-  const activeLeg = legs[bookingState.activeLegIndex] || legs[0];
-  const paxCount = getTotalPax();
+  const gate = bookingState.flightGate;
+  if (gate.phase === 'idle' || gate.phase === 'stale') {
+    return renderSearchBar();
+  }
+  if (gate.phase === 'loading' || gate.phase === 'error') {
+    return `
+      ${renderSearchBar()}
+      ${renderSearchLiveStatus(gate, 'flights')}
+    `;
+  }
 
-  const unfiltered = searchFlightsForLeg({
-    from: activeLeg.from,
-    to: activeLeg.to,
-    date: activeLeg.date,
-    cabin: bookingState.cabin,
-    passengers: paxCount,
-  });
+  const snap = gate.snapshot;
+  const legs = snap.legs;
+  const activeLeg = legs[bookingState.activeLegIndex] || legs[0];
+  const paxCount = snap.paxCount;
+  const unfiltered = (gate.extra.legResults && gate.extra.legResults[bookingState.activeLegIndex]) || [];
   const airlinesInRoute = [...new Set(unfiltered.map(f => f.airlineCode))];
 
   const results = searchFlightsForLeg({
     from: activeLeg.from,
     to: activeLeg.to,
     date: activeLeg.date,
-    cabin: bookingState.cabin,
+    cabin: snap.cabin,
     passengers: paxCount,
     filters: bookingState.filters,
     sortBy: bookingState.sortBy,
   });
 
-  const dateStrip = get7DayLowestFares(activeLeg.from, activeLeg.to, activeLeg.date, bookingState.cabin);
+  const dateStrip = (gate.extra.dateStrips && gate.extra.dateStrips[bookingState.activeLegIndex]) || [];
   const activeFilterCount = (bookingState.filters.stops !== 'any' ? 1 : 0) + bookingState.filters.airlines.length + bookingState.filters.depBands.length + (bookingState.filters.maxPrice < 60000 ? 1 : 0);
 
   const selectedLegsCount = legs.filter((_, i) => Boolean(bookingState.selectedFlights[i])).length;
@@ -516,7 +628,7 @@ function renderSearchTab() {
       `).join('')}
     </div>
 
-    <div class="yb-results-toolbar">
+    <div class="yb-results-toolbar" aria-live="polite">
       <h2 class="yb-results-count">Results (${results.length}) · ${escapeHtml(activeLeg.from)} → ${escapeHtml(activeLeg.to)}</h2>
       <div class="yb-toolbar-actions">
         <button type="button" class="btn btn-secondary yb-mobile-filter-btn" id="yb-open-filters">
@@ -535,14 +647,10 @@ function renderSearchTab() {
     <div class="yb-main-grid">
       ${renderFiltersPanel(airlinesInRoute)}
       <div class="yb-results-col">
-        ${bookingState.loading ? `
-          <div class="yb-skeleton-card"></div>
-          <div class="yb-skeleton-card"></div>
-          <div class="yb-skeleton-card"></div>
-        ` : results.length ? results.map(fl => renderFlightCard(fl, bookingState.selectedFlights[bookingState.activeLegIndex]?.id === fl.id)).join('') : `
-          <div class="yb-empty-state">
-            <h3 style="margin:0; font-family:var(--font-display);">No flights match these filters</h3>
-            <p style="margin:0; color:var(--color-text-secondary);">Try clearing filters or picking another date on the 7-day strip above.</p>
+        ${results.length ? results.map(fl => renderFlightCard(fl, bookingState.selectedFlights[bookingState.activeLegIndex]?.id === fl.id)).join('') : `
+          <div class="yb-empty-state" role="status" aria-live="polite">
+            <h3 style="margin:0; font-family:var(--font-display);">No flights found</h3>
+            <p style="margin:0; color:var(--color-text-secondary);">Try nearby dates on the 7-day strip above or reset your filters.</p>
             <button type="button" class="btn btn-secondary" id="yb-empty-reset">Reset filters</button>
           </div>
         `}
@@ -568,11 +676,14 @@ function renderSearchTab() {
 // ============================================================================
 
 function openBookingModal() {
-  const legs = getEffectiveLegs();
+  const snap = bookingState.flightGate.snapshot;
+  const legs = snap ? snap.legs : getEffectiveLegs();
   const flights = legs.map((_, i) => bookingState.selectedFlights[i]).filter(Boolean);
   if (!flights.length) return;
 
-  const paxCount = getTotalPax();
+  const paxCount = snap ? snap.paxCount : getTotalPax();
+  const modalCabin = snap ? snap.cabin : bookingState.cabin;
+  const modalTripType = snap ? snap.tripType : bookingState.tripType;
   const isIntl = flights.some(f => f.isInternational);
   const passengers = Array.from({ length: paxCount }, (_, i) => ({
     fullName: '',
@@ -588,6 +699,8 @@ function openBookingModal() {
   bookingState.modal = {
     step: 1, // 1: Fare, 2: Seats, 3: Passenger, 4: Pay, 5: Done
     flights,
+    cabin: modalCabin,
+    tripType: modalTripType,
     isIntl,
     tierId: 'standard',
     baggageId: 'none',
@@ -658,7 +771,7 @@ function getModalBreakdown() {
     flights: m.flights,
     tierId: m.tierId,
     passengers: m.passengers.length,
-    cabin: bookingState.cabin,
+    cabin: m.cabin,
     seatFeesTotal: getModalSeatFees(),
     baggageId: m.baggageId,
     mealId: m.mealId,
@@ -677,7 +790,7 @@ function renderModalStep1(m) {
             flights: m.flights,
             tierId: t.id,
             passengers: m.passengers.length,
-            cabin: bookingState.cabin,
+            cabin: m.cabin,
           });
           return `
             <button type="button" class="yb-tier-card ${m.tierId === t.id ? 'selected' : ''}" data-select-tier="${t.id}">
@@ -1030,7 +1143,7 @@ function renderModal() {
             <strong style="font-family:var(--font-display); font-size:1.125rem;">
               ${m.flights.map(f => `${escapeHtml(f.from)}→${escapeHtml(f.to)}`).join(' · ')}
             </strong>
-            <div class="yb-airport-sub">${m.passengers.length} Traveller${m.passengers.length > 1 ? 's' : ''} · ${escapeHtml(bookingState.cabin)}</div>
+            <div class="yb-airport-sub">${m.passengers.length} Traveller${m.passengers.length > 1 ? 's' : ''} · ${escapeHtml(m.cabin)}</div>
           </div>
           <div style="display:flex; align-items:center; gap:10px;">
             ${m.step < 5 ? `<span class="yb-hold-timer" id="yb-hold-timer">${rem.expired ? 'Fare hold expired' : `Fare held: ${rem.formatted}`}</span>` : ''}
@@ -1257,9 +1370,9 @@ function bindModalEvents() {
     const saved = saveBooking({
       id: `BK-${Date.now()}`,
       pnr,
-      tripType: bookingState.tripType,
+      tripType: m.tripType,
       bookingType: m.bookingType,
-      cabin: bookingState.cabin,
+      cabin: m.cabin,
       tierId: m.tierId,
       tierName: tierObj?.name || 'Standard',
       flights: m.flights,
@@ -1961,10 +2074,11 @@ function bindPageEvents() {
     btn.addEventListener('click', () => {
       bookingState.tripType = btn.getAttribute('data-trip-type');
       if (bookingState.tripType === 'multi-city' && bookingState.legs.length < 2) {
-        bookingState.legs.push({ from: bookingState.legs[0].to, to: 'BLR', date: getTodayISTDateString(4) });
+        bookingState.legs.push({ from: bookingState.legs[0].to || '', fromText: bookingState.legs[0].toText || '', to: '', toText: '', date: '' });
       }
       bookingState.selectedFlights = {};
       bookingState.activeLegIndex = 0;
+      markGateStale(bookingState.flightGate);
       render();
     });
   });
@@ -1994,15 +2108,30 @@ function bindPageEvents() {
       ul.querySelectorAll('[data-pick-code]').forEach(li => {
         li.addEventListener('mousedown', e => {
           e.preventDefault();
-          bookingState.legs[legIdx][field] = li.getAttribute('data-pick-code');
+          const code = li.getAttribute('data-pick-code');
+          const ap = getAirportByCode(code);
+          bookingState.legs[legIdx][field] = code;
+          bookingState.legs[legIdx][`${field}Text`] = ap ? `${ap.city} (${ap.code})` : code;
+          clearGateFieldError(bookingState.flightGate, input.id);
+          markGateStale(bookingState.flightGate);
           ul.remove();
           render();
         });
       });
     };
 
-    input.addEventListener('focus', () => openList(''));
-    input.addEventListener('input', () => openList(input.value));
+    input.addEventListener('focus', () => openList(input.value));
+    input.addEventListener('input', () => {
+      bookingState.legs[legIdx][`${field}Text`] = input.value;
+      bookingState.legs[legIdx][field] = resolveAirportCode(input.value, '');
+      clearGateFieldError(bookingState.flightGate, input.id);
+      if (bookingState.flightGate.phase === 'results' || bookingState.flightGate.phase === 'empty' || bookingState.flightGate.phase === 'loading') {
+        markGateStale(bookingState.flightGate);
+        render();
+        return;
+      }
+      openList(input.value);
+    });
     input.addEventListener('blur', () => {
       setTimeout(() => wrap.querySelector('.yb-autocomplete-list')?.remove(), 120);
     });
@@ -2013,7 +2142,9 @@ function bindPageEvents() {
       const idx = Number(btn.getAttribute('data-swap-leg'));
       const leg = bookingState.legs[idx];
       [leg.from, leg.to] = [leg.to, leg.from];
-      runSearch(true);
+      [leg.fromText, leg.toText] = [leg.toText, leg.fromText];
+      markGateStale(bookingState.flightGate);
+      render();
     });
   });
 
@@ -2021,21 +2152,29 @@ function bindPageEvents() {
     inp.addEventListener('change', () => {
       const idx = Number(inp.getAttribute('data-leg'));
       bookingState.legs[idx].date = inp.value;
+      clearGateFieldError(bookingState.flightGate, inp.id);
+      markGateStale(bookingState.flightGate);
+      render();
     });
   });
   root.querySelector('#yb-return-date')?.addEventListener('change', e => {
     bookingState.returnDate = e.target.value;
+    clearGateFieldError(bookingState.flightGate, 'yb-return-date');
+    markGateStale(bookingState.flightGate);
+    render();
   });
   root.querySelector('#yb-add-leg')?.addEventListener('click', () => {
     if (bookingState.legs.length < 4) {
       const prev = bookingState.legs[bookingState.legs.length - 1];
-      bookingState.legs.push({ from: prev.to, to: 'DEL', date: prev.date || getTodayISTDateString(5) });
+      bookingState.legs.push({ from: prev.to || '', fromText: prev.toText || '', to: '', toText: '', date: '' });
+      markGateStale(bookingState.flightGate);
       render();
     }
   });
   root.querySelectorAll('[data-remove-leg]').forEach(btn => {
     btn.addEventListener('click', () => {
       bookingState.legs.splice(Number(btn.getAttribute('data-remove-leg')), 1);
+      markGateStale(bookingState.flightGate);
       render();
     });
   });
@@ -2051,14 +2190,19 @@ function bindPageEvents() {
   });
   root.querySelectorAll('[data-pax-inc]').forEach(b => b.addEventListener('click', () => {
     bookingState.passengers[b.getAttribute('data-pax-inc')] += 1;
+    clearGateFieldError(bookingState.flightGate, 'yb-travellers-toggle');
+    markGateStale(bookingState.flightGate);
     render();
   }));
   root.querySelectorAll('[data-pax-dec]').forEach(b => b.addEventListener('click', () => {
     bookingState.passengers[b.getAttribute('data-pax-dec')] -= 1;
+    clearGateFieldError(bookingState.flightGate, 'yb-travellers-toggle');
+    markGateStale(bookingState.flightGate);
     render();
   }));
   root.querySelector('#yb-cabin-select')?.addEventListener('change', e => {
     bookingState.cabin = e.target.value;
+    markGateStale(bookingState.flightGate);
     render();
   });
 
@@ -2066,6 +2210,7 @@ function bindPageEvents() {
     bookingState.travellersPopoverOpen = false;
     runSearch(true);
   });
+  root.querySelector('[data-gate-retry]')?.addEventListener('click', () => runSearch(false));
 
   // Leg tabs & 7-day strip
   root.querySelectorAll('[data-leg-tab]').forEach(btn => {
@@ -2138,14 +2283,16 @@ function bindPageEvents() {
   root.querySelectorAll('.yb-select-flight').forEach(btn => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-flight-id');
-      const legs = getEffectiveLegs();
+      const snap = bookingState.flightGate.snapshot;
+      if (!snap) return;
+      const legs = snap.legs;
       const leg = legs[bookingState.activeLegIndex];
       const match = searchFlightsForLeg({
         from: leg.from,
         to: leg.to,
         date: leg.date,
-        cabin: bookingState.cabin,
-        passengers: getTotalPax(),
+        cabin: snap.cabin,
+        passengers: snap.paxCount,
       }).find(f => f.id === id);
 
       if (!match) return;

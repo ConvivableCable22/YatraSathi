@@ -12,6 +12,7 @@
 
 import { createAuth } from './auth.mjs';
 import { maskEmail, sendTransactionalEmailDirect } from './email/dispatcher.mjs';
+import { createSessionForUser, generateSaltHex, hashPasswordPBKDF2, writeAuditLog } from './role-auth.mjs';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -255,6 +256,111 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
       status: 302,
       headers: { Location: '/index.html?error=email_not_verified', 'Cache-Control': 'no-store' }
     });
+  }
+
+  // Read and immediately prepare to clear ys_google_intent cookie
+  const reqCookies = Object.fromEntries(
+    String(request.headers.get('Cookie') || '')
+      .split(';')
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(s => {
+        const idx = s.indexOf('=');
+        return idx > 0 ? [s.slice(0, idx).trim(), s.slice(idx + 1).trim()] : [s, ''];
+      })
+  );
+  const googleIntent = reqCookies.ys_google_intent || 'user';
+  const clearIntentCookie = `ys_google_intent=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${isHttps ? '; Secure' : ''}`;
+
+  const emailLower = String(sessionRow.email).trim().toLowerCase();
+  const roleRow = await env.DB
+    .prepare(`SELECT id, email, name, role, status FROM users WHERE LOWER(email) = ?`)
+    .bind(emailLower)
+    .first()
+    .catch(() => null);
+
+  if (roleRow && roleRow.role === 'admin') {
+    await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
+    const h = new Headers({ Location: '/index.html?error=role_requires_password_login', 'Cache-Control': 'no-store' });
+    h.append('Set-Cookie', clearIntentCookie);
+    return new Response(null, { status: 302, headers: h });
+  }
+
+  if (googleIntent === 'agent') {
+    await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
+
+    if (roleRow) {
+      if (roleRow.role !== 'agent') {
+        const h = new Headers({ Location: '/index.html?error=google_not_agent', 'Cache-Control': 'no-store' });
+        h.append('Set-Cookie', clearIntentCookie);
+        return new Response(null, { status: 302, headers: h });
+      }
+      if (roleRow.status === 'suspended') {
+        const h = new Headers({ Location: '/index.html?error=account_suspended', 'Cache-Control': 'no-store' });
+        h.append('Set-Cookie', clearIntentCookie);
+        return new Response(null, { status: 302, headers: h });
+      }
+      if (roleRow.status === 'rejected') {
+        const h = new Headers({ Location: '/index.html?error=agent_rejected', 'Cache-Control': 'no-store' });
+        h.append('Set-Cookie', clearIntentCookie);
+        return new Response(null, { status: 302, headers: h });
+      }
+      if (roleRow.status !== 'active') {
+        const h = new Headers({ Location: '/index.html?error=agent_pending', 'Cache-Control': 'no-store' });
+        h.append('Set-Cookie', clearIntentCookie);
+        return new Response(null, { status: 302, headers: h });
+      }
+
+      const ysCookie = await createSessionForUser(request, env, roleRow.id);
+      await writeAuditLog(env, { actorId: roleRow.id, action: 'auth.google_agent_login', target: roleRow.id, details: { email: emailLower } });
+      const h = new Headers({ Location: '/agent.html', 'Cache-Control': 'no-store' });
+      h.append('Set-Cookie', clearIntentCookie);
+      h.append('Set-Cookie', ysCookie);
+      return new Response(null, { status: 302, headers: h });
+    }
+
+    // New agent signup via Google: respect agent_signups_enabled and create pending application
+    const settingRow = await env.DB.prepare(`SELECT value_json FROM platform_settings WHERE key = 'agent_signups_enabled'`).first().catch(() => null);
+    if (settingRow && settingRow.value_json === 'false') {
+      const h = new Headers({ Location: '/index.html?error=agent_signups_disabled', 'Cache-Control': 'no-store' });
+      h.append('Set-Cookie', clearIntentCookie);
+      return new Response(null, { status: 302, headers: h });
+    }
+
+    const newAgentId = crypto.randomUUID();
+    const salt = generateSaltHex(16);
+    const dummyHash = await hashPasswordPBKDF2(crypto.randomUUID() + generateSaltHex(16), salt);
+    const nowIso = new Date().toISOString();
+    const displayName = String(sessionRow.name || emailLower.split('@')[0]).trim();
+
+    await env.DB.prepare(
+      `INSERT INTO users (id, email, name, password_hash, salt, role, status, email_verified, force_password_change, created_at)
+       VALUES (?, ?, ?, ?, ?, 'agent', 'pending', 1, 0, ?)`
+    ).bind(newAgentId, emailLower, displayName, dummyHash, salt, nowIso).run();
+
+    await env.DB.prepare(
+      `INSERT INTO agent_applications (id, user_id, status, details_json, created_at, updated_at)
+       VALUES (?, ?, 'pending', ?, ?, ?)`
+    ).bind(
+      crypto.randomUUID(),
+      newAgentId,
+      JSON.stringify({ source: 'google_oauth', city: 'Jaipur', category: 'Guided Tours' }),
+      nowIso,
+      nowIso
+    ).run();
+
+    await writeAuditLog(env, { actorId: newAgentId, action: 'auth.google_agent_signup', target: newAgentId, details: { email: emailLower } });
+    const h = new Headers({ Location: '/index.html?error=agent_pending', 'Cache-Control': 'no-store' });
+    h.append('Set-Cookie', clearIntentCookie);
+    return new Response(null, { status: 302, headers: h });
+  }
+
+  // Default User Google login: block if email belongs to an agent
+  if (roleRow && roleRow.role === 'agent') {
+    await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
+    const h = new Headers({ Location: '/index.html?error=role_requires_password_login', 'Cache-Control': 'no-store' });
+    h.append('Set-Cookie', clearIntentCookie);
+    return new Response(null, { status: 302, headers: h });
   }
 
   const now = Date.now();

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YatraSathi Agent Portal</title>
+  <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="css/app.css" />
+  <link rel="stylesheet" href="agent/agent.css" />
+</head>
+<body class="app-body">
+  <div id="agent-guard-screen" class="yg-guard-wrap" hidden>
+    <div class="widget-card yg-guard-card" role="alert">
+      <span class="section-label" id="yg-guard-badge">Partner Portal</span>
+      <h1 id="yg-guard-title" class="section-main-heading" style="margin: 8px 0;">Agent Access Required</h1>
+      <p id="yg-guard-msg" class="section-subtitle">Checking your Local Expert session...</p>
+      <div id="yg-reapply-wrap" hidden style="margin-top: var(--space-md);"></div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: var(--space-md);">
+        <a href="/index.html" class="btn btn-primary" id="yg-guard-signin-link">Return to Sign In</a>
+        <button type="button" class="btn btn-secondary" id="yg-guard-retry">Retry</button>
+        <button type="button" class="btn btn-secondary" id="yg-guard-logout" hidden>Log Out</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="agent-shell" class="app-shell" hidden>
+    <div class="sidebar-backdrop" id="yg-sidebar-backdrop"></div>
+
+    <aside class="app-sidebar" id="yg-sidebar" aria-label="Agent navigation">
+      <div class="sidebar-header">
+        <a href="/index.html" class="brand-logo" title="Back to YatraSathi Home">
+          <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-sidebar">
+        </a>
+        <button class="sidebar-close-btn" id="yg-sidebar-close-btn" type="button" aria-label="Close navigation sidebar">×</button>
+      </div>
+
+      <div class="sidebar-trip-context" title="Partner Status">
+        <div class="sidebar-context-label">Partner Portal</div>
+        <div class="sidebar-context-title" id="yg-context-business">Local Expert</div>
+        <div class="sidebar-context-meta" id="yg-context-plan">Starter Plan • D1 Live</div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Agent sections">
+        <ul class="sidebar-menu">
+          <li>
+            <button type="button" class="sidebar-nav-item active" data-agent-section="overview" aria-current="page">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+              <span>Overview</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-nav-item" data-agent-section="requests">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+              <span>Requests &amp; Quotes</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-nav-item" data-agent-section="jobs">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
+              <span>Jobs</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-nav-item" data-agent-section="profile">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+              <span>Profile</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-nav-item" data-agent-section="reviews">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              <span>Reviews</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-nav-item" data-agent-section="analytics">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+              <span>Analytics</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" class="sidebar-nav-item" data-agent-section="subscription">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
+              <span>Subscription</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-chip" style="margin-bottom: 10px;">
+          <div class="sidebar-avatar" aria-hidden="true" id="yg-avatar-letter">E</div>
+          <div style="min-width:0;">
+            <div id="yg-agent-name" style="font-weight: 700; font-size: 0.875rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Agent</div>
+            <div id="yg-agent-email" style="font-size: 0.72rem; color: var(--color-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">role: agent</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary" id="yg-logout-btn" style="min-height: 36px; width: 100%; font-size: 0.84rem;">Log Out</button>
+      </div>
+    </aside>
+
+    <main class="app-main">
+      <header class="mobile-top-bar" aria-label="Mobile top bar">
+        <button type="button" class="mobile-hamburger-btn" id="yg-mobile-menu-btn" aria-label="Open agent navigation" aria-expanded="false" aria-controls="yg-sidebar">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+        <div class="mobile-top-brand">
+          <img src="assets/brand/yatrasathi-mark.svg" alt="" class="mobile-brand-mark" aria-hidden="true">
+          <span class="brand-name">YatraSathi Partner</span>
+        </div>
+        <span class="yg-pill" style="background: var(--color-brand-teal); color: #fff;">Agent</span>
+      </header>
+      <div class="app-main-content" id="yg-main-content" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <script type="module" src="agent/agent.js"></script>
+</body>
+</html>

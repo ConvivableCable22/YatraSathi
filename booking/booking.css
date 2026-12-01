@@ -372,6 +372,35 @@
   font-weight: 600;
 }
 
+.yb-field-error {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-state-error);
+  margin-top: 2px;
+}
+
+.yb-stale-hint {
+  margin-top: var(--space-xs);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-state-warning-bg);
+  color: var(--color-state-warning);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yb-skeleton-card {
+    animation: none;
+  }
+  .yb-top-tab,
+  .yb-swap-btn,
+  .yb-date-chip,
+  .yb-flight-card {
+    transition: none;
+  }
+}
+
 /* 7-day Date Strip */
 .yb-date-strip {
   display: grid;

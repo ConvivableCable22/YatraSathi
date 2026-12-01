@@ -1,5 +1,6 @@
 export const CABS_CONFIG = {
   gstRate: 0.05,
+  minLeadTimeMins: 30,
   vehicles: [
     { id: 'hatchback', name: 'Hatchback (WagonR / Swift)', seats: 4, baseFareINR: 199, perKmINR: 13, hourlyINR: 280 },
     { id: 'sedan', name: 'Sedan (Dzire / Etios)', seats: 4, baseFareINR: 299, perKmINR: 16, hourlyINR: 360 },

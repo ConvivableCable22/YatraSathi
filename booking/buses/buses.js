@@ -1,63 +1,148 @@
-import { formatCurrency, escapeHtml } from '../shared/currency.js';
+import { formatCurrency, escapeHtml as esc } from '../shared/currency.js';
 import { getTodayISTDateString } from '../shared/validators.js';
 import { showToast, renderMockPaymentFields, validateAndSummarizePayment } from '../shared/ui.js';
+import {
+  createSearchGate,
+  clearGateFieldError,
+  markGateStale,
+  submitSearchGate,
+  renderFieldError,
+  fieldInvalidAttrs,
+  renderStaleHint,
+  renderSearchLiveStatus,
+} from '../shared/searchGate.js';
 import { getWallet, debitWallet } from '../flightService.js';
 import { BOOKING_CONFIG } from '../config.js';
 import { BUSES_CONFIG } from './config.js';
 import { searchBuses, generateBusSeatMap, calculateBusFare, bookBusTicket } from './busService.js';
 
 const busState = {
-  from: 'New Delhi',
-  to: 'Jaipur',
-  date: getTodayISTDateString(2),
+  from: '',
+  to: '',
+  date: '',
   busType: 'ALL',
   acFilter: 'all',
   sortBy: 'cheapest',
-  error: '',
+  gate: createSearchGate(),
   modal: null,
   onChanged: null,
 };
 
+function resolveBusCity(raw) {
+  const q = String(raw || '').trim().toLowerCase();
+  if (!q) return '';
+  return BUSES_CONFIG.cities.find(c => c.toLowerCase() === q) || '';
+}
+
+function validateBusSearch() {
+  const today = getTodayISTDateString(0);
+  const fieldErrors = {};
+  let firstInvalidId = '';
+  const addErr = (id, msg) => {
+    if (!fieldErrors[id]) fieldErrors[id] = msg;
+    if (!firstInvalidId) firstInvalidId = id;
+  };
+
+  const fromCity = resolveBusCity(busState.from);
+  const toCity = resolveBusCity(busState.to);
+
+  if (!busState.from.trim()) addErr('yb-bus-from', 'Choose your departure city.');
+  else if (!fromCity) addErr('yb-bus-from', 'Select a valid city from the list.');
+
+  if (!busState.to.trim()) addErr('yb-bus-to', 'Choose your destination city.');
+  else if (!toCity) addErr('yb-bus-to', 'Select a valid city from the list.');
+  else if (fromCity && fromCity === toCity) addErr('yb-bus-to', 'Destination city must differ from origin.');
+
+  if (!busState.date) addErr('yb-bus-date', 'Choose a travel date.');
+  else if (busState.date < today) addErr('yb-bus-date', 'Travel date cannot be in the past.');
+
+  if (firstInvalidId) {
+    return { ok: false, fieldErrors, firstInvalidId, summaryError: fieldErrors[firstInvalidId] };
+  }
+  return {
+    ok: true,
+    snapshot: { from: fromCity, to: toCity, date: busState.date, busType: busState.busType },
+  };
+}
+
+function runBusSearch() {
+  submitSearchGate(busState.gate, {
+    validate: validateBusSearch,
+    onUpdate: () => busState.onChanged && busState.onChanged(),
+    execute: snap => new Promise((resolve, reject) => {
+      setTimeout(() => {
+        try {
+          if (typeof window !== 'undefined' && window.sessionStorage?.getItem('yatra_sim_search_error') === '1') {
+            window.sessionStorage.removeItem('yatra_sim_search_error');
+            throw new Error('Simulated bus service error. Please retry.');
+          }
+          const items = searchBuses(snap);
+          resolve({ items });
+        } catch (err) {
+          reject(err);
+        }
+      }, 200);
+    }),
+  });
+}
+
 export function renderBusesSection(opts = {}) {
   busState.onChanged = opts.onChanged || null;
   const today = getTodayISTDateString(0);
-  const results = searchBuses(busState);
+  const gate = busState.gate;
+  const isBusy = gate.phase === 'loading';
+
+  const formHtml = `
+    <div class="yb-search-sticky" role="search" aria-label="Bus search">
+      <div class="yb-search-grid one-way">
+        <div class="yb-field">
+          <label for="yb-bus-from">From City</label>
+          <input id="yb-bus-from" class="yb-input ${gate.fieldErrors['yb-bus-from'] ? 'is-invalid' : ''}" type="text" list="yb-bus-cities" value="${esc(busState.from)}" placeholder="Enter city (e.g. New Delhi)" ${fieldInvalidAttrs(gate, 'yb-bus-from')} />
+          ${renderFieldError(gate, 'yb-bus-from')}
+        </div>
+        <button type="button" class="yb-swap-btn" id="yb-bus-swap" aria-label="Swap cities">⇄</button>
+        <div class="yb-field">
+          <label for="yb-bus-to">To City</label>
+          <input id="yb-bus-to" class="yb-input ${gate.fieldErrors['yb-bus-to'] ? 'is-invalid' : ''}" type="text" list="yb-bus-cities" value="${esc(busState.to)}" placeholder="Enter city (e.g. Jaipur)" ${fieldInvalidAttrs(gate, 'yb-bus-to')} />
+          ${renderFieldError(gate, 'yb-bus-to')}
+        </div>
+        <datalist id="yb-bus-cities">
+          ${BUSES_CONFIG.cities.map(c => `<option value="${esc(c)}"></option>`).join('')}
+        </datalist>
+        <div class="yb-field">
+          <label for="yb-bus-date">Travel Date</label>
+          <input id="yb-bus-date" class="yb-input ${gate.fieldErrors['yb-bus-date'] ? 'is-invalid' : ''}" type="date" min="${today}" value="${esc(busState.date)}" ${fieldInvalidAttrs(gate, 'yb-bus-date')} />
+          ${renderFieldError(gate, 'yb-bus-date')}
+        </div>
+        <div class="yb-field">
+          <label for="yb-bus-type">Bus Type</label>
+          <select id="yb-bus-type" class="yb-select">
+            <option value="ALL" ${busState.busType === 'ALL' ? 'selected' : ''}>All Types</option>
+            ${BUSES_CONFIG.busTypes.map(t => `<option value="${esc(t)}" ${busState.busType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+          </select>
+        </div>
+        <button type="button" class="btn btn-primary" id="yb-bus-search" style="min-height:44px;" ${isBusy ? 'disabled' : ''}>${isBusy ? 'Searching...' : 'Search Buses'}</button>
+      </div>
+      ${gate.summaryError ? `<div class="yb-error-banner" role="alert" aria-live="polite">${esc(gate.summaryError)}</div>` : ''}
+      ${renderStaleHint(gate)}
+    </div>
+  `;
+
+  if (gate.phase === 'idle' || gate.phase === 'stale') {
+    return `<div style="display:flex; flex-direction:column; gap:var(--space-md);">${formHtml}</div>`;
+  }
+  if (gate.phase === 'loading' || gate.phase === 'error') {
+    return `<div style="display:flex; flex-direction:column; gap:var(--space-md);">${formHtml}${renderSearchLiveStatus(gate, 'buses')}</div>`;
+  }
+
+  const snap = gate.snapshot;
+  const results = searchBuses({ ...snap, acFilter: busState.acFilter, sortBy: busState.sortBy });
 
   return `
     <div style="display:flex; flex-direction:column; gap:var(--space-md);">
-      <div class="yb-search-sticky" role="search" aria-label="Bus search">
-        <div class="yb-search-grid one-way">
-          <div class="yb-field">
-            <label for="yb-bus-from">From City</label>
-            <select id="yb-bus-from" class="yb-select">
-              ${BUSES_CONFIG.cities.map(c => `<option value="${esc(c)}" ${busState.from === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-            </select>
-          </div>
-          <button type="button" class="yb-swap-btn" id="yb-bus-swap" aria-label="Swap cities">⇄</button>
-          <div class="yb-field">
-            <label for="yb-bus-to">To City</label>
-            <select id="yb-bus-to" class="yb-select">
-              ${BUSES_CONFIG.cities.map(c => `<option value="${esc(c)}" ${busState.to === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="yb-field">
-            <label for="yb-bus-date">Travel Date</label>
-            <input id="yb-bus-date" class="yb-input" type="date" min="${today}" value="${esc(busState.date)}" />
-          </div>
-          <div class="yb-field">
-            <label for="yb-bus-type">Bus Type</label>
-            <select id="yb-bus-type" class="yb-select">
-              <option value="ALL">All Types</option>
-              ${BUSES_CONFIG.busTypes.map(t => `<option value="${esc(t)}" ${busState.busType === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-            </select>
-          </div>
-          <button type="button" class="btn btn-primary" id="yb-bus-search" style="min-height:44px;">Search Buses</button>
-        </div>
-        ${busState.error ? `<div class="yb-error-banner" role="alert">${esc(busState.error)}</div>` : ''}
-      </div>
-
-      <div class="yb-results-toolbar">
-        <h2 class="yb-results-count">Buses (${results.length}) · ${esc(busState.from)} → ${esc(busState.to)}</h2>
+      ${formHtml}
+      <div class="yb-results-toolbar" aria-live="polite">
+        <h2 class="yb-results-count">Buses (${results.length}) · ${esc(snap.from)} → ${esc(snap.to)}</h2>
         <div class="yb-toolbar-actions">
           <select id="yb-bus-ac" class="yb-select" style="width:auto; min-height:38px;">
             <option value="all" ${busState.acFilter === 'all' ? 'selected' : ''}>AC &amp; Non-AC</option>
@@ -89,16 +174,15 @@ export function renderBusesSection(opts = {}) {
           </div>
         </article>
       `).join('') : `
-        <div class="yb-empty-state">
-          <h3 style="margin:0; font-family:var(--font-display);">No buses found for this filter</h3>
-          <p style="margin:0; color:var(--color-text-secondary);">Try New Delhi → Jaipur, Mumbai → Pune, Mumbai → Goa, or Bengaluru → Mysuru.</p>
+        <div class="yb-empty-state" role="status" aria-live="polite">
+          <h3 style="margin:0; font-family:var(--font-display);">No buses found</h3>
+          <p style="margin:0; color:var(--color-text-secondary);">Try clearing AC/type filters or searching New Delhi → Jaipur, Mumbai → Pune, Mumbai → Goa, or Bengaluru → Mysuru.</p>
+          <button type="button" class="btn btn-secondary" id="yb-bus-reset">Reset filters</button>
         </div>
       `}
     </div>
   `;
 }
-
-function esc(s) { return escapeHtml(s); }
 
 function renderBusModal() {
   let host = document.getElementById('yb-bus-modal-host');
@@ -120,7 +204,7 @@ function renderBusModal() {
         <div class="yb-modal-header">
           <div>
             <strong style="font-family:var(--font-display);">${esc(m.bus.operator)} · ${esc(m.bus.busType)}</strong>
-            <div class="yb-airport-sub">${esc(m.bus.from)} → ${esc(m.bus.to)} · ${esc(busState.date)}</div>
+            <div class="yb-airport-sub">${esc(m.bus.from)} → ${esc(m.bus.to)} · ${esc(m.snap.date)}</div>
           </div>
           <button type="button" class="btn btn-secondary" id="yb-bus-close" style="min-height:34px;">Close</button>
         </div>
@@ -226,7 +310,7 @@ function renderBusModal() {
     }
     m.ticket = bookBusTicket({
       bus: m.bus,
-      date: busState.date,
+      date: m.snap.date,
       seats: m.selectedSeats,
       boardingPoint: m.boardingPoint,
       droppingPoint: m.droppingPoint,
@@ -242,26 +326,54 @@ function renderBusModal() {
 
 export function bindBusesEvents(rootEl) {
   if (!rootEl) return;
+  const markStaleIfActive = () => {
+    if (busState.gate.phase !== 'idle' && busState.gate.phase !== 'stale') {
+      markGateStale(busState.gate);
+      if (busState.onChanged) busState.onChanged();
+    }
+  };
+  rootEl.querySelector('#yb-bus-from')?.addEventListener('input', e => {
+    busState.from = e.target.value;
+    clearGateFieldError(busState.gate, 'yb-bus-from');
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yb-bus-to')?.addEventListener('input', e => {
+    busState.to = e.target.value;
+    clearGateFieldError(busState.gate, 'yb-bus-to');
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yb-bus-date')?.addEventListener('change', e => {
+    busState.date = e.target.value;
+    clearGateFieldError(busState.gate, 'yb-bus-date');
+    markStaleIfActive();
+  });
+  rootEl.querySelector('#yb-bus-type')?.addEventListener('change', e => {
+    busState.busType = e.target.value;
+    markStaleIfActive();
+  });
   rootEl.querySelector('#yb-bus-swap')?.addEventListener('click', () => {
     [busState.from, busState.to] = [busState.to, busState.from];
+    markStaleIfActive();
     if (busState.onChanged) busState.onChanged();
   });
-  rootEl.querySelector('#yb-bus-search')?.addEventListener('click', () => {
-    busState.from = rootEl.querySelector('#yb-bus-from')?.value || 'New Delhi';
-    busState.to = rootEl.querySelector('#yb-bus-to')?.value || 'Jaipur';
-    busState.date = rootEl.querySelector('#yb-bus-date')?.value || getTodayISTDateString(2);
-    busState.busType = rootEl.querySelector('#yb-bus-type')?.value || 'ALL';
-    busState.error = busState.from === busState.to ? 'Origin and destination cities cannot be the same.' : '';
-    if (busState.onChanged) busState.onChanged();
-  });
+  rootEl.querySelector('#yb-bus-search')?.addEventListener('click', runBusSearch);
+  rootEl.querySelector('[data-gate-retry]')?.addEventListener('click', runBusSearch);
+
   rootEl.querySelector('#yb-bus-ac')?.addEventListener('change', e => { busState.acFilter = e.target.value; if (busState.onChanged) busState.onChanged(); });
   rootEl.querySelector('#yb-bus-sort')?.addEventListener('change', e => { busState.sortBy = e.target.value; if (busState.onChanged) busState.onChanged(); });
+  rootEl.querySelector('#yb-bus-reset')?.addEventListener('click', () => {
+    busState.acFilter = 'all';
+    if (busState.onChanged) busState.onChanged();
+  });
   rootEl.querySelectorAll('[data-book-bus]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const bus = searchBuses(busState).find(x => x.id === btn.getAttribute('data-book-bus'));
+      const snap = busState.gate.snapshot;
+      if (!snap) return;
+      const bus = busState.gate.results.find(x => x.id === btn.getAttribute('data-book-bus'));
       if (!bus) return;
       busState.modal = {
         bus,
+        snap,
         selectedSeats: [],
         boardingPoint: bus.boardingPoints[0],
         droppingPoint: bus.droppingPoints[0],

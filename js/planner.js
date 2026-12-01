@@ -61,7 +61,7 @@
   function clearAllUserStorage() {
     try {
       Object.keys(localStorage).forEach(key => {
-        if (key.startsWith('yatrasathi_')) {
+        if (key.startsWith('yatrasathi_') || key.startsWith('ys_') || key.startsWith('yatra_')) {
           localStorage.removeItem(key);
         }
       });
@@ -80,7 +80,7 @@
   }
 
   async function apiFetch(path, options = {}) {
-    const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+    const headers = Object.assign({ 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' }, options.headers || {});
     const resp = await fetch(getApiBase() + path, Object.assign({ credentials: 'include', headers }, options));
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -325,9 +325,12 @@
     document.body.style.overflow = '';
   }
 
-  const COMING_SOON_SECTIONS = new Set(['expenses', 'achievements', 'trip-reviews']);
+  const COMING_SOON_SECTIONS = new Set(['expenses', 'achievements']);
 
   function switchSection(sectionId) {
+    if (sectionId === 'maps' || sectionId === 'maps-routes' || !document.getElementById(`section-${sectionId}`)) {
+      sectionId = 'dashboard';
+    }
     if (COMING_SOON_SECTIONS.has(sectionId)) {
       return;
     }
@@ -387,8 +390,6 @@
       window.__yatraRenderMyTrips();
     } else if (sectionId === 'itinerary-builder' && typeof window.__yatraRenderItineraryMap === 'function') {
       requestAnimationFrame(() => window.__yatraRenderItineraryMap());
-    } else if (sectionId === 'maps-routes' && typeof window.__yatraRenderMapsSection === 'function') {
-      requestAnimationFrame(() => window.__yatraRenderMapsSection());
     } else if (sectionId === 'trip-reviews' && typeof window.__yatraRenderReviews === 'function') {
       window.__yatraRenderReviews();
     }
@@ -544,6 +545,22 @@
     updateProgressSteps(true, tripStopsCount > 0);
     if (mapsName) mapsName.textContent = trip.name;
 
+    const itinNotesEl = document.getElementById('itinerary-personal-notes-card');
+    if (itinNotesEl && window.YatraPersonalNotes) {
+      if (state._itinNotesHandle && typeof state._itinNotesHandle.destroy === 'function') {
+        state._itinNotesHandle.destroy();
+      }
+      state._itinNotesHandle = window.YatraPersonalNotes.mount(itinNotesEl, {
+        tripId: trip.id,
+        tripType: 'planner',
+        onCountChanged: (tId, cnt) => {
+          state.noteCountsByTripId = state.noteCountsByTripId || {};
+          state.noteCountsByTripId[tId] = cnt;
+          if (typeof window.__yatraRenderMyTrips === 'function') window.__yatraRenderMyTrips();
+        }
+      });
+    }
+
     // Section 6: Expenses Financial KPI Grid
     const expBudget = document.getElementById('exp-total-budget');
     const expSpent = document.getElementById('exp-total-spent');
@@ -557,11 +574,18 @@
 
     renderActiveTripItineraryList(trip.id);
 
+    const shareBtn = document.getElementById('btn-itinerary-share');
+    if (shareBtn) {
+      const hasStops = ((state.itineraryItems || []).some(it => it.tripId === trip.id)) || (Array.isArray(trip.stops) && trip.stops.length > 0);
+      shareBtn.disabled = !hasStops;
+      shareBtn.title = hasStops ? 'Download or share this itinerary' : 'Generate and save an itinerary first';
+    }
+
     if (typeof window.__yatraRefreshItineraryPlanner === 'function') {
       window.__yatraRefreshItineraryPlanner(trip);
     }
-    if (typeof window.__yatraRenderMapsSection === 'function') {
-      window.__yatraRenderMapsSection();
+    if (typeof window.__yatraRefreshItineraryGate === 'function') {
+      window.__yatraRefreshItineraryGate();
     }
   }
 
@@ -1175,46 +1199,6 @@
       });
     }
 
-    // --- FEATURE E: Maps & Routes View Toggle ---
-    const btnViewBoth = document.getElementById('btn-view-both');
-    const btnViewMapOnly = document.getElementById('btn-view-map-only');
-    const btnViewListOnly = document.getElementById('btn-view-list-only');
-    const mapViewContainer = document.getElementById('map-view-container');
-    const mapCanvas = document.querySelector('.map-mockup-canvas');
-    const mapList = document.querySelector('.map-list-fallback');
-
-    if (btnViewBoth && btnViewMapOnly && btnViewListOnly && mapViewContainer) {
-      function resetMapTabs() {
-        btnViewBoth.classList.remove('active');
-        btnViewMapOnly.classList.remove('active');
-        btnViewListOnly.classList.remove('active');
-      }
-
-      btnViewBoth.addEventListener('click', function () {
-        resetMapTabs();
-        btnViewBoth.classList.add('active');
-        mapViewContainer.style.gridTemplateColumns = '1fr 1fr';
-        if (mapCanvas) mapCanvas.style.display = 'flex';
-        if (mapList) mapList.style.display = 'block';
-      });
-
-      btnViewMapOnly.addEventListener('click', function () {
-        resetMapTabs();
-        btnViewMapOnly.classList.add('active');
-        mapViewContainer.style.gridTemplateColumns = '1fr';
-        if (mapCanvas) mapCanvas.style.display = 'flex';
-        if (mapList) mapList.style.display = 'none';
-      });
-
-      btnViewListOnly.addEventListener('click', function () {
-        resetMapTabs();
-        btnViewListOnly.classList.add('active');
-        mapViewContainer.style.gridTemplateColumns = '1fr';
-        if (mapCanvas) mapCanvas.style.display = 'none';
-        if (mapList) mapList.style.display = 'block';
-      });
-    }
-
     // --- FEATURE F: Bookings Vault Add & Delete ---
     const formAddBooking = document.getElementById('form-add-booking');
     const bookingsContainer = document.getElementById('bookings-container');
@@ -1360,6 +1344,12 @@
         if (confirm('Sign out of YatraSathi? Cached offline snapshots will be cleared for your privacy.')) {
           clearAllUserStorage();
           try {
+            await fetch(getApiBase() + '/api/auth/logout', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+              credentials: 'include',
+              body: '{}'
+            });
             await fetch(getApiBase() + '/api/auth/sign-out', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -1497,6 +1487,7 @@
     }
 
     state.trips = Array.isArray(payload.trips) ? payload.trips : [];
+    state.noteCountsByTripId = payload.noteCountsByTripId && typeof payload.noteCountsByTripId === 'object' ? payload.noteCountsByTripId : {};
     state.activeTripId = state.trips[0] ? state.trips[0].id : null;
     state.itineraryItems = Array.isArray(payload.itineraryItems) ? payload.itineraryItems : [];
     state.bookingNotes = Array.isArray(payload.bookingNotes) ? payload.bookingNotes : [];
@@ -1543,6 +1534,15 @@
 
     fetch(getApiBase() + '/api/auth/get-session', { credentials: 'include' })
       .then(r => (r.ok ? r.json() : null))
+      .then(async (data) => {
+        if (!(data && data.user)) {
+          const me = await fetch(getApiBase() + '/api/auth/me', { credentials: 'include' })
+            .then(r => (r.ok ? r.json() : null))
+            .catch(() => null);
+          if (me && me.ok && me.user) data = { user: me.user };
+        }
+        return data;
+      })
       .then(data => {
         if (data && data.user) {
           state.isAuthenticated = true;
@@ -1693,9 +1693,32 @@
       aiAttemptedTripKey: null,
       aiCooldownUntil: 0,
       aiCooldownTimer: null,
+      activeAbortController: null,
+      aiCancelled: false,
+      generatedFingerprint: null,
+      prefs: {
+        pacing: 'relaxed',
+        budgetPref: 'balanced',
+        interests: ['heritage', 'food'],
+      },
       selectedStopIndex: 0,
       customStops: []
     };
+
+    function getTripInputFingerprint(trip) {
+      if (!trip) return '';
+      return [
+        trip.id,
+        trip.destination || '',
+        trip.startDate || '',
+        trip.endDate || '',
+        trip.travelers || 1,
+        trip.budget || 0,
+        plannerState.prefs.pacing,
+        plannerState.prefs.budgetPref,
+        (plannerState.prefs.interests || []).slice().sort().join(','),
+      ].join('|');
+    }
 
     function getThemeCatalog() {
       return DEST_CATALOG.rajasthan;
@@ -1998,6 +2021,7 @@
       }
 
       plannerState.aiLoading = true;
+      plannerState.aiCancelled = false;
       plannerState.aiError = null;
       plannerState.aiAttemptedTripKey = tripKey;
       renderOptionsAndComparison();
@@ -2009,7 +2033,8 @@
       }
 
       const clientController = typeof AbortController === 'function' ? new AbortController() : null;
-      const clientTimer = clientController ? setTimeout(() => clientController.abort(), 10_000) : null;
+      plannerState.activeAbortController = clientController;
+      const clientTimer = clientController ? setTimeout(() => clientController.abort(), 15_000) : null;
 
       try {
         const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(activeTrip.id)}/ai-itinerary`, {
@@ -2018,17 +2043,25 @@
           body: JSON.stringify({
             stateKey: 'rajasthan',
             selectedPlaces: ['jaipur'],
-            durationDays
+            durationDays,
+            pacing: plannerState.prefs.pacing,
+            budgetPref: plannerState.prefs.budgetPref,
+            interests: plannerState.prefs.interests,
           })
         });
         const opts = Array.isArray(res.options) ? res.options : [];
         plannerState.aiOptions.option1 = opts[0] || null;
         plannerState.aiOptions.option2 = opts[1] || null;
         plannerState.aiLoadedTripKey = tripKey;
+        plannerState.generatedFingerprint = getTripInputFingerprint(activeTrip);
         plannerState.aiError = null;
         stopCooldownCountdown();
         writeCachedAiOptions(tripKey, plannerState.aiOptions);
       } catch (err) {
+        if (plannerState.aiCancelled) {
+          plannerState.aiError = null;
+          return;
+        }
         const isAbort = err?.name === 'AbortError';
         const code = isAbort
           ? 'GEMINI_TIMEOUT'
@@ -2060,24 +2093,203 @@
         };
       } finally {
         if (clientTimer) clearTimeout(clientTimer);
+        plannerState.activeAbortController = null;
         plannerState.aiLoading = false;
         renderOptionsAndComparison();
-        if (!plannerState.aiError) renderMap();
+        if (!plannerState.aiError && !plannerState.aiCancelled) renderMap();
       }
+    }
+
+    function renderItineraryRouteComparison(activeTrip, stops) {
+      const sectionEl = document.getElementById('itinerary-route-compare-section');
+      const gridEl = document.getElementById('itinerary-route-compare-grid');
+      const liveEl = document.getElementById('itinerary-route-live');
+      const totalsPill = document.getElementById('itinerary-route-totals-pill');
+      if (!sectionEl || !gridEl) return;
+
+      if (!activeTrip || !Array.isArray(stops) || stops.length === 0) {
+        sectionEl.hidden = true;
+        gridEl.innerHTML = '';
+        if (totalsPill) totalsPill.hidden = true;
+        return;
+      }
+
+      sectionEl.hidden = false;
+      let straightKm = 0;
+      let coordCount = 0;
+      try {
+        const coords = [];
+        for (const st of stops) {
+          let lat = Number(st.lat);
+          let lng = Number(st.lng);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+            const cat = (typeof JAIPUR_PLACE_CATALOG !== 'undefined' ? JAIPUR_PLACE_CATALOG : []).find(
+              p => p.placeId === st.placeId || (st.title && p.title && st.title.toLowerCase().includes(p.title.toLowerCase().split(' ')[0]))
+            );
+            if (cat && Number.isFinite(cat.lat) && Number.isFinite(cat.lng)) {
+              lat = cat.lat;
+              lng = cat.lng;
+            }
+          }
+          if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            coords.push({ lat, lng });
+          }
+        }
+        coordCount = coords.length;
+        for (let i = 1; i < coords.length; i++) {
+          straightKm += haversineKm(coords[i - 1].lat, coords[i - 1].lng, coords[i].lat, coords[i].lng);
+        }
+      } catch (err) {
+        gridEl.innerHTML = `
+          <div class="empty-state-card" style="grid-column:1/-1;padding:14px;">
+            <p style="margin:0 0 8px;">Could not compute route estimates.</p>
+            <button type="button" class="btn btn-secondary" id="btn-retry-route-compare">Retry</button>
+          </div>`;
+        document.getElementById('btn-retry-route-compare')?.addEventListener('click', () => renderItineraryRouteComparison(activeTrip, stops));
+        if (totalsPill) totalsPill.hidden = true;
+        return;
+      }
+
+      if (coordCount < 2) {
+        gridEl.innerHTML = `
+          <div class="empty-state-card" style="grid-column:1/-1;padding:14px;">
+            <p style="margin:0;">No route comparison possible yet — add at least 2 stops with locations.</p>
+          </div>`;
+        if (totalsPill) totalsPill.hidden = true;
+        return;
+      }
+
+      const scenicKm = Math.max(2, Math.round(straightKm * 1.35));
+      const scenicMin = Math.max(10, Math.round((scenicKm / 22) * 60));
+      const directKm = Math.max(2, Math.round(straightKm * 1.15));
+      const directMin = Math.max(8, Math.round((directKm / 28) * 60));
+      const bestId = plannerState.prefs?.pacing === 'relaxed' ? 'scenic' : 'direct';
+      const bestTooltip = 'BEST = lowest travel time, unless your pacing preference is Relaxed (then Scenic Heritage is BEST).';
+
+      const routeOpts = [
+        {
+          id: 'scenic',
+          title: 'Route A — Scenic Heritage',
+          totalKm: scenicKm,
+          totalMin: scenicMin,
+          desc: 'Passes heritage corridors & scenic viewpoints',
+          best: bestId === 'scenic',
+        },
+        {
+          id: 'direct',
+          title: 'Route B — Faster Direct',
+          totalKm: directKm,
+          totalMin: directMin,
+          desc: 'Direct arterial road, skips scenic detours',
+          best: bestId === 'direct',
+        },
+      ];
+
+      const selectedId = ['scenic', 'direct'].includes(activeTrip.selectedRouteId) ? activeTrip.selectedRouteId : bestId;
+      const selectedRoute = routeOpts.find(r => r.id === selectedId) || routeOpts[0];
+      activeTrip.selectedRouteId = selectedRoute.id;
+      activeTrip.selectedRouteSummary = `${selectedRoute.title} (Est. ${selectedRoute.totalKm} km • ~${selectedRoute.totalMin} min)`;
+
+      if (totalsPill) {
+        totalsPill.textContent = `${selectedRoute.title}: Est. ${selectedRoute.totalKm} km • ~${selectedRoute.totalMin} min`;
+        totalsPill.hidden = false;
+      }
+
+      gridEl.innerHTML = '';
+      routeOpts.forEach((opt, idx) => {
+        const isSelected = opt.id === selectedRoute.id;
+        const card = document.createElement('article');
+        card.className = `route-compare-card${isSelected ? ' selected' : ''}`;
+        card.setAttribute('role', 'radio');
+        card.setAttribute('aria-checked', isSelected ? 'true' : 'false');
+        card.setAttribute('tabindex', isSelected ? '0' : '-1');
+        card.setAttribute('data-route-id', opt.id);
+        card.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
+            <strong style="font-size:0.95rem;">${escapeHtmlAttr(opt.title)}</strong>
+            ${opt.best ? `<span class="route-recommended-badge" title="${escapeHtmlAttr(bestTooltip)}">BEST</span>` : ''}
+          </div>
+          <div class="route-compare-metrics">Est. ${opt.totalKm} km • ~${opt.totalMin} min</div>
+          <div style="font-size:0.8rem;color:var(--color-text-secondary);margin-bottom:auto;">${escapeHtmlAttr(opt.desc)}</div>
+          <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'}" tabindex="-1" style="width:100%;min-height:38px;padding:6px 10px;font-size:0.8125rem;margin-top:6px;">
+            ${isSelected ? 'Selected' : 'Select Route'}
+          </button>
+        `;
+
+        const selectThisRoute = async () => {
+          activeTrip.selectedRouteId = opt.id;
+          activeTrip.selectedRouteSummary = `${opt.title} (Est. ${opt.totalKm} km • ~${opt.totalMin} min)`;
+          if (liveEl) {
+            liveEl.textContent = `Selected ${opt.title}: Est. ${opt.totalKm} km, about ${opt.totalMin} minutes.`;
+          }
+          renderItineraryRouteComparison(activeTrip, stops);
+          // Re-focus selected radio card for keyboard users
+          gridEl.querySelector(`[data-route-id="${opt.id}"]`)?.focus();
+          if (state.isAuthenticated) {
+            try {
+              await apiFetch(`/api/workspace/trips/${encodeURIComponent(activeTrip.id)}/route`, {
+                method: 'PUT',
+                body: JSON.stringify({ selectedRouteId: opt.id }),
+              });
+            } catch (err) {
+              showToast(err.message || 'Could not save route selection.');
+            }
+          }
+        };
+
+        card.addEventListener('click', selectThisRoute);
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            selectThisRoute();
+          } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const nextIdx = (idx + 1) % routeOpts.length;
+            const nextOpt = routeOpts[nextIdx];
+            activeTrip.selectedRouteId = nextOpt.id;
+            renderItineraryRouteComparison(activeTrip, stops);
+            const nextCard = gridEl.querySelector(`[data-route-id="${nextOpt.id}"]`);
+            nextCard?.focus();
+            if (liveEl) {
+              liveEl.textContent = `Selected ${nextOpt.title}: Est. ${nextOpt.totalKm} km, about ${nextOpt.totalMin} minutes.`;
+            }
+            if (state.isAuthenticated) {
+              apiFetch(`/api/workspace/trips/${encodeURIComponent(activeTrip.id)}/route`, {
+                method: 'PUT',
+                body: JSON.stringify({ selectedRouteId: nextOpt.id }),
+              }).catch(() => {});
+            }
+          }
+        });
+        gridEl.appendChild(card);
+      });
     }
 
     function renderOptionsAndComparison() {
       optionsListEl.innerHTML = '';
+      const routeCompareSection = document.getElementById('itinerary-route-compare-section');
+      const totalsPill = document.getElementById('itinerary-route-totals-pill');
+      if (routeCompareSection) routeCompareSection.hidden = true;
+      if (totalsPill) totalsPill.hidden = true;
 
       if (plannerState.aiLoading) {
         optionsListEl.innerHTML = `
           <div class="empty-state-card" style="padding: var(--space-lg);" role="status" aria-live="polite">
-            <h3 class="empty-state-title">Generating Jaipur Itinerary Options…</h3>
+            <h3 class="empty-state-title">Generating Your Itinerary Options…</h3>
             <p class="empty-state-desc">
-              Creating <strong>Option 1 / Route A</strong> and <strong>Option 2 / Route B</strong> in one request from YatraSathi’s verified Jaipur places.
+              Creating <strong>Option 1 / Route A</strong> and <strong>Option 2 / Route B</strong> with your selected preferences.
             </p>
+            <div style="margin-top: 12px;">
+              <button type="button" class="btn btn-secondary" id="btn-cancel-ai-gen">Cancel Generation</button>
+            </div>
           </div>
         `;
+        document.getElementById('btn-cancel-ai-gen')?.addEventListener('click', () => {
+          plannerState.aiCancelled = true;
+          try { plannerState.activeAbortController?.abort(); } catch {}
+          plannerState.aiLoading = false;
+          renderOptionsAndComparison();
+        });
         return;
       }
 
@@ -2105,20 +2317,123 @@
 
       const opt1 = plannerState.aiOptions.option1;
       const opt2 = plannerState.aiOptions.option2;
+      const activeTrip = state.trips.find(t => t.id === state.activeTripId) || null;
+      const currentFp = getTripInputFingerprint(activeTrip);
+      const isStale = Boolean((opt1 || opt2) && plannerState.generatedFingerprint && plannerState.generatedFingerprint !== currentFp);
 
-      if (!opt1 && !opt2) {
+      if (isStale) {
         optionsListEl.innerHTML = `
-          <div class="empty-state-card" style="padding: var(--space-lg);">
-            <h3 class="empty-state-title">No AI itinerary loaded yet</h3>
+          <div class="empty-state-card" id="itinerary-stale-gate" style="padding: var(--space-lg);" role="status" aria-live="polite">
+            <h3 class="empty-state-title">Details changed. Generate again.</h3>
             <p class="empty-state-desc">
-              Select a Jaipur trip or click below to load AI-suggested options, or switch to <strong>Customize Your Own</strong>.
+              Your trip details or preferences changed since the last generation. Regenerate to refresh Option 1 and Option 2.
             </p>
             <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 12px;">
-              <button type="button" class="btn btn-primary" id="btn-load-ai-options">Load AI Options</button>
+              <button type="button" class="btn btn-primary" id="btn-regenerate-ai-options">Regenerate Itinerary</button>
               <button type="button" class="btn btn-secondary" id="btn-fallback-customise">Customize Your Own</button>
             </div>
           </div>
         `;
+        document.getElementById('btn-regenerate-ai-options')?.addEventListener('click', () => loadAiOptionsForActiveTrip(true));
+        document.getElementById('btn-fallback-customise')?.addEventListener('click', () => setPlanningMode('customise'));
+        return;
+      }
+
+      if (!opt1 && !opt2) {
+        const savedStops = activeTrip
+          ? (state.itineraryItems || []).filter(it => it.tripId === activeTrip.id)
+          : [];
+        if (savedStops.length > 0) {
+          const savedHtml = savedStops.map((st, idx) => `
+            <li>
+              <div class="route-stop-row">
+                <div class="route-stop-left">
+                  <span class="route-stop-num">${idx + 1}</span>
+                  <span class="route-stop-name">${escapeHtmlAttr(st.title)}</span>
+                </div>
+                <span class="route-stop-time">Day ${String(st.dayKey || 'day-1').replace(/^day-/i, '')} • ${escapeHtmlAttr(st.timeLabel || '')}</span>
+              </div>
+            </li>
+          `).join('');
+          optionsListEl.innerHTML = `
+            <article class="route-option-card selected" id="saved-itinerary-restored">
+              <div class="route-option-top">
+                <h3 class="route-option-title">Saved Trip Itinerary</h3>
+                <span class="route-recommended-badge">Saved in D1</span>
+              </div>
+              <p class="route-option-desc">Restored your saved itinerary for ${escapeHtmlAttr(activeTrip.name)} (${savedStops.length} stop${savedStops.length === 1 ? '' : 's'}).</p>
+              <ul class="route-option-stops">${savedHtml}</ul>
+              <div class="route-option-footer">
+                <span class="route-total-pill">${savedStops.length} saved stop(s)</span>
+                <button type="button" class="btn btn-primary" id="btn-load-ai-options">Generate itinerary</button>
+              </div>
+            </article>
+          `;
+          document.getElementById('btn-load-ai-options')?.addEventListener('click', () => loadAiOptionsForActiveTrip(true));
+          renderItineraryRouteComparison(activeTrip, savedStops);
+          return;
+        }
+
+        const datesStr = activeTrip && activeTrip.startDate
+          ? `${activeTrip.startDate}${activeTrip.endDate ? ` → ${activeTrip.endDate}` : ''}`
+          : 'Flexible dates';
+        optionsListEl.innerHTML = `
+          <div class="widget-card" id="itinerary-generate-gate" style="padding: var(--space-lg); display: flex; flex-direction: column; gap: 14px;">
+            <div>
+              <h3 class="empty-state-title" style="margin:0 0 4px;">Ready to Build Your Itinerary</h3>
+              <p class="empty-state-desc" style="margin:0;">
+                Review your trip details and preferences below, then click <strong>Generate itinerary</strong>.
+              </p>
+            </div>
+            ${activeTrip ? `
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; background:var(--color-surface-muted); padding:10px 12px; border-radius:var(--radius-md); font-size:0.84rem;">
+                <div><strong>Route:</strong> ${escapeHtmlAttr(activeTrip.destination || 'Jaipur')}</div>
+                <div><strong>Dates:</strong> ${escapeHtmlAttr(datesStr)}</div>
+                <div><strong>Travellers:</strong> ${Number(activeTrip.travelers || 1)}</div>
+                <div><strong>Budget:</strong> ₹${Number(activeTrip.budget || 0).toLocaleString('en-IN')}</div>
+              </div>` : ''}
+            <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px;">
+              <label style="font-size:0.82rem; font-weight:700;">Pacing
+                <select id="gate-pref-pacing" class="modal-input" style="margin-top:4px; min-height:38px;">
+                  <option value="relaxed"${plannerState.prefs.pacing === 'relaxed' ? ' selected' : ''}>Relaxed</option>
+                  <option value="balanced"${plannerState.prefs.pacing === 'balanced' ? ' selected' : ''}>Balanced</option>
+                  <option value="fast"${plannerState.prefs.pacing === 'fast' ? ' selected' : ''}>Fast-paced</option>
+                </select>
+              </label>
+              <label style="font-size:0.82rem; font-weight:700;">Budget Style
+                <select id="gate-pref-budget" class="modal-input" style="margin-top:4px; min-height:38px;">
+                  <option value="budget"${plannerState.prefs.budgetPref === 'budget' ? ' selected' : ''}>Budget</option>
+                  <option value="balanced"${plannerState.prefs.budgetPref === 'balanced' ? ' selected' : ''}>Balanced</option>
+                  <option value="luxury"${plannerState.prefs.budgetPref === 'luxury' ? ' selected' : ''}>Luxury</option>
+                </select>
+              </label>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <span style="font-size:0.82rem; font-weight:700;">Interests:</span>
+              ${['heritage', 'food', 'markets', 'nature'].map(tag => `
+                <label style="display:inline-flex; align-items:center; gap:4px; font-size:0.82rem; cursor:pointer;">
+                  <input type="checkbox" class="gate-pref-interest" value="${tag}" ${(plannerState.prefs.interests || []).includes(tag) ? 'checked' : ''}>
+                  <span style="text-transform:capitalize;">${tag}</span>
+                </label>
+              `).join('')}
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary" id="btn-load-ai-options">Generate itinerary</button>
+              <button type="button" class="btn btn-secondary" id="btn-fallback-customise">Customize Your Own</button>
+            </div>
+          </div>
+        `;
+        document.getElementById('gate-pref-pacing')?.addEventListener('change', (e) => {
+          plannerState.prefs.pacing = e.target.value;
+        });
+        document.getElementById('gate-pref-budget')?.addEventListener('change', (e) => {
+          plannerState.prefs.budgetPref = e.target.value;
+        });
+        document.querySelectorAll('.gate-pref-interest').forEach(chk => {
+          chk.addEventListener('change', () => {
+            plannerState.prefs.interests = Array.from(document.querySelectorAll('.gate-pref-interest:checked')).map(c => c.value);
+          });
+        });
         const loadBtn = document.getElementById('btn-load-ai-options');
         if (loadBtn) loadBtn.addEventListener('click', () => loadAiOptionsForActiveTrip(true));
         const fallbackBtn = document.getElementById('btn-fallback-customise');
@@ -2127,7 +2442,7 @@
       }
 
       const activeOpt = plannerState.aiOptions[plannerState.mode] || opt1 || opt2;
-      [activeOpt].filter(Boolean).forEach(opt => {
+      [opt1, opt2].filter(Boolean).forEach(opt => {
         const isSelected = activeOpt && opt.id === activeOpt.id;
         const stopsHtml = (opt.items || []).map((st, idx) => `
           <li>
@@ -2172,6 +2487,9 @@
         });
         optionsListEl.appendChild(card);
       });
+      if (activeOpt && Array.isArray(activeOpt.items)) {
+        renderItineraryRouteComparison(activeTrip, activeOpt.items);
+      }
     }
 
     function renderCustomiseStops() {
@@ -2286,8 +2604,8 @@
         optionsListEl.style.display = 'flex';
         if (customisePanelEl) customisePanelEl.hidden = true;
         window.__yatraRenderItineraryMap = renderMap;
+        window.__yatraRefreshItineraryGate = renderOptionsAndComparison;
         renderOptionsAndComparison();
-        loadAiOptionsForActiveTrip(false);
       }
 
       renderMap();
@@ -3658,6 +3976,23 @@
           <button type="button" class="btn btn-secondary btn-jump-bookings" style="min-height: 40px; font-size: 0.8125rem;">Open Bookings →</button>
         `;
         detailContentEl.querySelector('.btn-jump-bookings').addEventListener('click', () => switchSection('bookings'));
+      } else if (myTripsState.detailTab === 'notes') {
+        if (myTripsState.notesHandle && typeof myTripsState.notesHandle.destroy === 'function') {
+          myTripsState.notesHandle.destroy();
+        }
+        if (window.YatraPersonalNotes) {
+          myTripsState.notesHandle = window.YatraPersonalNotes.mount(detailContentEl, {
+            tripId: trip.id,
+            tripType: trip.tripType || 'planner',
+            onCountChanged: (tId, cnt) => {
+              state.noteCountsByTripId = state.noteCountsByTripId || {};
+              state.noteCountsByTripId[tId] = cnt;
+              renderMyTrips();
+            }
+          });
+        } else {
+          detailContentEl.innerHTML = '<p style="font-size:0.875rem;">Personal Notes module unavailable.</p>';
+        }
       } else {
         const rem = Math.max(0, (trip.budget || 0) - (trip.spent || 0));
         detailContentEl.innerHTML = `
@@ -3722,7 +4057,12 @@
                 <span>${trip.destination} • ${trip.startDate || 'TBD'} – ${trip.endDate || 'TBD'}</span>
               </div>
             </div>
-            <span class="trip-status-chip">${status === 'archived' ? 'Archived' : (status === 'past' ? 'Completed' : 'Upcoming')}</span>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              ${(state.noteCountsByTripId && state.noteCountsByTripId[trip.id] > 0)
+                ? `<span class="trip-status-chip" title="Private personal notes" style="background:rgba(13,148,136,0.12); color:var(--color-brand-teal);">📝 ${state.noteCountsByTripId[trip.id]} note${state.noteCountsByTripId[trip.id] === 1 ? '' : 's'}</span>`
+                : ''}
+              <span class="trip-status-chip">${status === 'archived' ? 'Archived' : (status === 'past' ? 'Completed' : 'Upcoming')}</span>
+            </div>
           </div>
           <div class="trip-stats-grid">
             <div>
@@ -3832,6 +4172,405 @@
       });
     }
 
+    const btnDetailExport = document.getElementById('btn-detail-export');
+    if (btnDetailExport) {
+      btnDetailExport.addEventListener('click', () => {
+        const trip = state.trips.find(t => t.id === state.activeTripId);
+        if (!trip) return;
+        openDownloadShareDialog(trip, { showJsonExport: true });
+      });
+    }
+
+    function getTripItineraryStops(trip) {
+      if (!trip) return [];
+      const d1Items = (state.itineraryItems || []).filter(it => it.tripId === trip.id);
+      if (d1Items.length > 0) return d1Items;
+      return Array.isArray(trip.stops) ? trip.stops : [];
+    }
+
+    const btnItineraryShare = document.getElementById('btn-itinerary-share');
+    if (btnItineraryShare) {
+      btnItineraryShare.addEventListener('click', () => {
+        const trip = state.trips.find(t => t.id === state.activeTripId);
+        if (!trip || getTripItineraryStops(trip).length === 0) {
+          showToast('Generate and save an itinerary first.');
+          return;
+        }
+        openDownloadShareDialog(trip, { showJsonExport: false });
+      });
+    }
+
+    function formatItineraryAsText(trip) {
+      const stops = getTripItineraryStops(trip);
+      const lines = [
+        `${trip.name || 'YatraSathi Trip'} (${trip.destination || 'India'})`,
+        trip.startDate ? `Dates: ${trip.startDate}${trip.endDate ? ' to ' + trip.endDate : ''}` : 'Dates: Flexible',
+        `Travellers: ${trip.travelers || 2}`,
+        trip.selectedRouteSummary ? `Selected Route: ${trip.selectedRouteSummary}` : '',
+        ''
+      ].filter((v, i, a) => v !== '' || i === a.length - 1);
+      const byDay = new Map();
+      stops.forEach(s => {
+        const k = s.dayKey || 'Day 1';
+        if (!byDay.has(k)) byDay.set(k, []);
+        byDay.get(k).push(s);
+      });
+      byDay.forEach((dayStops, dayKey) => {
+        lines.push(`--- ${dayKey} ---`);
+        dayStops.forEach((s, i) => {
+          const timePart = s.timeLabel ? `[${s.timeLabel}] ` : '';
+          const locPart = s.location ? ` (${s.location})` : '';
+          lines.push(`${i + 1}. ${timePart}${s.title || 'Stop'}${locPart}`);
+        });
+        lines.push('');
+      });
+      lines.push('Planned with YatraSathi');
+      return lines.join('\n');
+    }
+
+    function buildItineraryIcs(trip) {
+      const stops = getTripItineraryStops(trip);
+      const baseDate = trip.startDate && /^\d{4}-\d{2}-\d{2}$/.test(trip.startDate)
+        ? new Date(`${trip.startDate}T09:00:00`)
+        : new Date(Date.now() + 86400000);
+      const pad2 = n => String(n).padStart(2, '0');
+      const toIcsDate = d => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`;
+      const escIcs = str => String(str || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+
+      const events = stops.map((s, idx) => {
+        const dayMatch = String(s.dayKey || '').match(/(\d+)/);
+        const dayOffset = dayMatch ? Math.max(0, Number(dayMatch[1]) - 1) : 0;
+        const start = new Date(baseDate.getTime() + dayOffset * 86400000);
+        const timeMatch = String(s.timeLabel || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+        if (timeMatch) {
+          let hr = Number(timeMatch[1]);
+          const min = Number(timeMatch[2]);
+          const ampm = (timeMatch[3] || '').toUpperCase();
+          if (ampm === 'PM' && hr < 12) hr += 12;
+          if (ampm === 'AM' && hr === 12) hr = 0;
+          start.setHours(hr, min, 0, 0);
+        } else {
+          start.setHours(9 + (idx % 6) * 2, 0, 0, 0);
+        }
+        const end = new Date(start.getTime() + 90 * 60000);
+        return [
+          'BEGIN:VEVENT',
+          `UID:${trip.id || 'trip'}-${idx}@yatrasathi.app`,
+          `DTSTAMP:${toIcsDate(new Date())}`,
+          `DTSTART:${toIcsDate(start)}`,
+          `DTEND:${toIcsDate(end)}`,
+          `SUMMARY:${escIcs(s.title || 'Itinerary Stop')}`,
+          s.location ? `LOCATION:${escIcs(s.location)}` : '',
+          `DESCRIPTION:${escIcs(`${trip.name || ''} - ${s.dayKey || 'Day 1'}${trip.selectedRouteSummary ? ` (${trip.selectedRouteSummary})` : ''}`)}`,
+          'END:VEVENT'
+        ].filter(Boolean).join('\r\n');
+      });
+
+      return [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//YatraSathi//Itinerary Builder//EN',
+        'CALSCALE:GREGORIAN',
+        ...events,
+        'END:VCALENDAR'
+      ].join('\r\n');
+    }
+
+    function escHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function openBrandedItineraryPdf(trip) {
+      const stops = getTripItineraryStops(trip);
+      const byDay = new Map();
+      stops.forEach(s => {
+        const k = s.dayKey || 'Day 1';
+        if (!byDay.has(k)) byDay.set(k, []);
+        byDay.get(k).push(s);
+      });
+      const daysMarkup = Array.from(byDay.entries()).map(([dayKey, dayStops]) => {
+        const rows = dayStops.map(s => `
+          <div class="stop-row">
+            <div class="stop-time">${escHtml(s.timeLabel || 'Flexible')}${s.durationLabel ? ` · ${escHtml(s.durationLabel)}` : ''}</div>
+            <div class="stop-title">${escHtml(s.title || 'Stop')}</div>
+            ${s.location ? `<div class="stop-loc">${escHtml(s.location)}</div>` : ''}
+          </div>
+        `).join('');
+        return `<section class="day-box"><h2>${escHtml(dayKey)}</h2>${rows}</section>`;
+      }).join('');
+
+      const win = window.open('', '_blank', 'width=860,height=720');
+      if (!win) {
+        showToast('Please allow pop-ups to export the branded PDF.');
+        return;
+      }
+      win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>${escHtml(trip.name || 'Itinerary')} — YatraSathi PDF</title>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; margin: 0; padding: 32px; background: #FFFBF2; color: #111827; }
+    .hdr { border-bottom: 3px solid #EA580C; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .brand { font-family: Georgia, serif; font-size: 1.5rem; font-weight: 800; color: #EA580C; }
+    .trip-title { font-size: 1.65rem; font-weight: 800; margin: 0 0 6px; }
+    .meta { color: #4B5563; font-size: 0.92rem; margin-bottom: 22px; }
+    .day-box { background: #FFFFFF; border: 2px solid #111827; border-radius: 12px; padding: 16px; margin-bottom: 14px; break-inside: avoid; }
+    .day-box h2 { margin: 0 0 10px; font-size: 1.1rem; color: #EA580C; border-bottom: 1px dashed #E5E7EB; padding-bottom: 6px; }
+    .stop-row { padding: 8px 0 8px 12px; border-left: 3px solid #EA580C; margin-bottom: 6px; }
+    .stop-time { font-size: 0.78rem; font-weight: 700; color: #6B7280; text-transform: uppercase; }
+    .stop-title { font-weight: 700; font-size: 1rem; }
+    .stop-loc { font-size: 0.86rem; color: #4B5563; }
+    .ftr { margin-top: 24px; font-size: 0.8rem; color: #6B7280; text-align: center; }
+    @media print { body { background: #FFFFFF; padding: 16px; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div class="brand">YatraSathi</div>
+    <div style="font-size:0.82rem;font-weight:700;color:#9A3412;">Official Trip Itinerary</div>
+  </div>
+  <h1 class="trip-title">${escHtml(trip.name || 'Trip Itinerary')}</h1>
+  <div class="meta">Destination: ${escHtml(trip.destination || 'India')} · Dates: ${escHtml(trip.startDate || 'Flexible')}${trip.endDate ? ` to ${escHtml(trip.endDate)}` : ''} · Travellers: ${Number(trip.travelers || 2)}${trip.selectedRouteSummary ? ` · Route: ${escHtml(trip.selectedRouteSummary)}` : ''}</div>
+  ${daysMarkup}
+  <div class="ftr">Generated with YatraSathi · Private personal notes excluded</div>
+  <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 200); });</script>
+</body>
+</html>`);
+      win.document.close();
+    }
+
+    function openDownloadShareDialog(trip, opts = {}) {
+      let bd = document.getElementById('ys-export-modal-bd');
+      if (!bd) {
+        bd = document.createElement('div');
+        bd.id = 'ys-export-modal-bd';
+        bd.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:500;';
+        document.body.appendChild(bd);
+      }
+      const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+      bd.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="ys-exp-title" style="width:min(540px,100%);max-height:90vh;overflow-y:auto;background:var(--color-surface-default);border:2px solid var(--color-brand-ink);box-shadow:var(--shadow-sticker);border-radius:var(--radius-lg);padding:20px;display:flex;flex-direction:column;gap:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <h3 id="ys-exp-title" style="margin:0;font-family:var(--font-display);">Download &amp; Share Itinerary</h3>
+            <button type="button" class="btn btn-secondary" id="ys-exp-close" style="min-height:32px;padding:4px 10px;">Close</button>
+          </div>
+          <p style="margin:0;font-size:0.85rem;color:var(--color-text-secondary);">
+            Shared links and exports show only your itinerary — never personal notes, booking IDs, or payment details.
+          </p>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="btn btn-primary" id="ys-ds-pdf" style="flex:1;min-width:130px;">Download PDF</button>
+            <button type="button" class="btn btn-secondary" id="ys-ds-ics" style="flex:1;min-width:140px;">Calendar (.ics)</button>
+            <button type="button" class="btn btn-secondary" id="ys-ds-copy-text" style="flex:1;min-width:120px;">Copy as Text</button>
+          </div>
+
+          <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+            <div style="font-weight:700;font-size:0.92rem;">Shareable Link</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="ys-ds-link-label" class="modal-input" placeholder="Optional label (e.g. Family)" style="flex:1;min-width:140px;min-height:38px;" maxlength="60">
+              <select id="ys-ds-link-expiry" class="modal-input" style="width:auto;min-height:38px;" aria-label="Link expiry">
+                <option value="0">Never expires</option>
+                <option value="1">Expires in 24h</option>
+                <option value="7" selected>Expires in 7 days</option>
+                <option value="30">Expires in 30 days</option>
+              </select>
+              <button type="button" class="btn btn-primary" id="ys-ds-create-link" style="min-height:38px;">Create Link</button>
+            </div>
+            <div id="ys-ds-links-list" style="display:flex;flex-direction:column;gap:8px;font-size:0.84rem;" aria-live="polite">
+              <span style="color:var(--color-text-secondary);">Loading active links...</span>
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span style="font-weight:700;font-size:0.88rem;margin-right:auto;">Quick Share:</span>
+            <button type="button" class="btn btn-secondary" id="ys-ds-whatsapp" style="min-height:36px;">WhatsApp</button>
+            <button type="button" class="btn btn-secondary" id="ys-ds-email" style="min-height:36px;">Email</button>
+            ${canWebShare ? '<button type="button" class="btn btn-secondary" id="ys-ds-webshare" style="min-height:36px;">More Options</button>' : ''}
+          </div>
+
+          ${opts.showJsonExport ? `
+          <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;flex-direction:column;gap:8px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;font-weight:600;cursor:pointer;">
+              <input type="checkbox" id="ys-exp-include-notes">
+              <span>Include my notes (personal JSON download only)</span>
+            </label>
+            <button type="button" class="btn btn-secondary" id="ys-exp-dl-btn" style="align-self:flex-start;">Download Trip JSON</button>
+          </div>` : ''}
+        </div>
+      `;
+      bd.hidden = false;
+      const closeExp = () => { bd.hidden = true; bd.innerHTML = ''; };
+      bd.querySelector('#ys-exp-close').addEventListener('click', closeExp);
+
+      let activeLinksCache = [];
+
+      async function loadActiveLinks() {
+        const listEl = bd.querySelector('#ys-ds-links-list');
+        if (!listEl) return;
+        try {
+          const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`);
+          activeLinksCache = Array.isArray(res.links) ? res.links : [];
+          if (activeLinksCache.length === 0) {
+            listEl.innerHTML = '<span style="color:var(--color-text-secondary);">No active share links yet.</span>';
+            return;
+          }
+          listEl.innerHTML = activeLinksCache.map(l => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1.5px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface-subtle);">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.label || 'Shared link')}</div>
+                <div style="font-size:0.76rem;color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.shareUrl)}</div>
+                <div style="font-size:0.74rem;color:var(--color-text-secondary);">${l.expiresAt ? `Expires ${new Date(l.expiresAt).toLocaleDateString()}` : 'No expiry'}</div>
+              </div>
+              <button type="button" class="btn btn-secondary ys-ds-copy-link" data-url="${escHtml(l.shareUrl)}" style="min-height:30px;padding:3px 8px;font-size:0.78rem;">Copy</button>
+              <button type="button" class="btn btn-secondary ys-ds-revoke-link" data-id="${escHtml(l.id)}" style="min-height:30px;padding:3px 8px;font-size:0.78rem;color:#B91C1C;">Revoke</button>
+            </div>
+          `).join('');
+          listEl.querySelectorAll('.ys-ds-copy-link').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const u = btn.getAttribute('data-url') || '';
+              await navigator.clipboard.writeText(u).catch(() => {});
+              showToast('Share link copied to clipboard.');
+            });
+          });
+          listEl.querySelectorAll('.ys-ds-revoke-link').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const linkId = btn.getAttribute('data-id');
+              btn.disabled = true;
+              try {
+                await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
+                showToast('Share link revoked.');
+                await loadActiveLinks();
+              } catch (err) {
+                showToast(err.message || 'Could not revoke link.');
+                btn.disabled = false;
+              }
+            });
+          });
+        } catch (err) {
+          listEl.innerHTML = `<span style="color:#B91C1C;">${escHtml(err.message || 'Could not load links.')}</span>`;
+        }
+      }
+
+      async function getOrCreateShareUrl() {
+        if (activeLinksCache.length > 0) return activeLinksCache[0].shareUrl;
+        const created = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expiresInDays: 7, label: 'Quick share' })
+        });
+        await loadActiveLinks();
+        return created.link?.shareUrl || '';
+      }
+
+      loadActiveLinks();
+
+      bd.querySelector('#ys-ds-pdf').addEventListener('click', () => openBrandedItineraryPdf(trip));
+
+      bd.querySelector('#ys-ds-ics').addEventListener('click', () => {
+        const ics = buildItineraryIcs(trip);
+        const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Downloaded calendar (.ics) file.');
+      });
+
+      bd.querySelector('#ys-ds-copy-text').addEventListener('click', async () => {
+        await navigator.clipboard.writeText(formatItineraryAsText(trip)).catch(() => {});
+        showToast('Itinerary copied as text.');
+      });
+
+      bd.querySelector('#ys-ds-create-link').addEventListener('click', async () => {
+        const btn = bd.querySelector('#ys-ds-create-link');
+        const label = bd.querySelector('#ys-ds-link-label')?.value?.trim() || '';
+        const days = Number(bd.querySelector('#ys-ds-link-expiry')?.value || 0);
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label, expiresInDays: days > 0 ? days : null })
+          });
+          if (res.link?.shareUrl) {
+            await navigator.clipboard.writeText(res.link.shareUrl).catch(() => {});
+          }
+          showToast('Share link created and copied.');
+          await loadActiveLinks();
+        } catch (err) {
+          showToast(err.message || 'Could not create share link.');
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      bd.querySelector('#ys-ds-whatsapp').addEventListener('click', async () => {
+        try {
+          const shareUrl = await getOrCreateShareUrl();
+          const msg = `Check out our ${trip.name || 'trip'} itinerary on YatraSathi: ${shareUrl}`;
+          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+        } catch (err) {
+          showToast(err.message || 'Could not prepare WhatsApp share.');
+        }
+      });
+
+      bd.querySelector('#ys-ds-email').addEventListener('click', async () => {
+        try {
+          const shareUrl = await getOrCreateShareUrl();
+          const subject = `${trip.name || 'Trip'} Itinerary — YatraSathi`;
+          const body = `Here is our itinerary for ${trip.destination || 'our trip'}:\n\n${shareUrl}\n\n${formatItineraryAsText(trip)}`;
+          window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        } catch (err) {
+          showToast(err.message || 'Could not prepare email share.');
+        }
+      });
+
+      const webShareBtn = bd.querySelector('#ys-ds-webshare');
+      if (webShareBtn) {
+        webShareBtn.addEventListener('click', async () => {
+          try {
+            const shareUrl = await getOrCreateShareUrl();
+            await navigator.share({
+              title: `${trip.name || 'Trip'} — YatraSathi`,
+              text: `Itinerary for ${trip.destination || 'our trip'}`,
+              url: shareUrl
+            });
+          } catch (err) {
+            if (err && err.name !== 'AbortError') showToast(err.message || 'Share cancelled.');
+          }
+        });
+      }
+
+      const jsonDlBtn = bd.querySelector('#ys-exp-dl-btn');
+      if (jsonDlBtn) {
+        jsonDlBtn.addEventListener('click', async () => {
+          const inc = bd.querySelector('#ys-exp-include-notes')?.checked ? '1' : '0';
+          try {
+            const data = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/export?includeNotes=${inc}`);
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${(trip.name || 'trip').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            closeExp();
+            showToast(inc === '1' ? 'Downloaded trip with your personal notes.' : 'Downloaded trip (personal notes excluded).');
+          } catch (err) {
+            showToast(err.message || 'Could not export trip.');
+          }
+        });
+      }
+    }
+
     detailTabs.forEach(tab => {
       tab.addEventListener('click', function () {
         myTripsState.detailTab = tab.getAttribute('data-detail-tab') || 'itinerary';
@@ -3845,7 +4584,12 @@
     });
 
     if (btnDetailContinue) {
-      btnDetailContinue.addEventListener('click', () => switchSection('itinerary-builder'));
+      btnDetailContinue.addEventListener('click', () => {
+        const ov = document.getElementById('my-trip-detail-overlay');
+        if (ov) ov.hidden = true;
+        document.body.style.overflow = '';
+        switchSection('itinerary-builder');
+      });
     }
 
     if (btnDetailEdit) {
@@ -3873,10 +4617,6 @@
         if (budgEl) budgEl.value = trip.budget || 0;
         openModal(modalCreateTrip);
       });
-    }
-
-    if (btnDetailMap) {
-      btnDetailMap.addEventListener('click', () => switchSection('maps-routes'));
     }
 
     if (btnDetailArchive) {
@@ -3914,269 +4654,6 @@
   }
 
   // --- 13. App Bootstrapping ---
-  // --- 13. Maps & Routes: Day/Full-Trip Views, Marker Sync & Route Selection ---
-  function initMapsAndRoutesSection() {
-    const scopeButtons = document.querySelectorAll('[data-maps-scope]');
-    const daySelectorEl = document.getElementById('maps-day-selector');
-    const dayButtons = document.querySelectorAll('[data-maps-day]');
-    const mapEl = document.getElementById('maps-leaflet-map');
-    const fallbackOverlayEl = document.getElementById('maps-fallback-overlay');
-    const badgeEl = document.getElementById('maps-fallback-badge');
-    const stopListEl = document.getElementById('maps-stop-list');
-    const seqHeadingEl = document.getElementById('maps-sequence-heading');
-    const seqTotalsEl = document.getElementById('maps-sequence-totals');
-    const compareGridEl = document.getElementById('maps-route-compare-grid');
-    const detailOrderEl = document.getElementById('maps-detail-order');
-    const detailTimeEl = document.getElementById('maps-detail-time');
-    const detailNameEl = document.getElementById('maps-detail-name');
-    const detailDescEl = document.getElementById('maps-detail-desc');
-    const tripNameEl = document.getElementById('maps-active-trip-name');
-
-    if (!stopListEl || !compareGridEl) return;
-
-    const DAY_ROUTES = {
-      'day-1': {
-        label: 'Day 1 Ordered Stops',
-        options: [
-          {
-            id: 'd1-scenic',
-            name: 'Route A — Scenic Heritage',
-            recommended: true,
-            totalKm: 18,
-            totalMin: 55,
-            note: 'Passes Old City bazaars & Aravalli ridge',
-            stops: [
-              { name: 'Heritage Haveli (Bani Park)', time: '09:30 AM', leg: 'Start point', notes: 'Check-in & morning logistics', lat: 26.9260, lng: 75.7920 },
-              { name: 'City Palace & Jantar Mantar', time: '11:00 AM', leg: 'Estimated stop leg', notes: 'Composite heritage ticket', lat: 26.9258, lng: 75.8237 },
-              { name: 'Nahargarh Fort Sunset Point', time: '05:00 PM', leg: 'Estimated stop leg', notes: 'Hill road approach for sunset', lat: 26.9373, lng: 75.8155 }
-            ]
-          },
-          {
-            id: 'd1-fast',
-            name: 'Route B — Faster Direct',
-            recommended: false,
-            totalKm: 13,
-            totalMin: 38,
-            note: 'Direct arterial road, skips bazaar detour',
-            stops: [
-              { name: 'Heritage Haveli (Bani Park)', time: '09:30 AM', leg: 'Start point', notes: 'Check-in & morning logistics', lat: 26.9260, lng: 75.7920 },
-              { name: 'Hawa Mahal Gate', time: '10:30 AM', leg: 'Estimated stop leg', notes: 'Quick photo stop', lat: 26.9239, lng: 75.8267 },
-              { name: 'Nahargarh Fort Sunset Point', time: '04:30 PM', leg: 'Estimated stop leg', notes: 'Direct hill road ascent', lat: 26.9373, lng: 75.8155 }
-            ]
-          }
-        ]
-      },
-      'day-2': {
-        label: 'Day 2 Ordered Stops',
-        options: [
-          {
-            id: 'd2-scenic',
-            name: 'Route A — Amer & Jal Mahal',
-            recommended: true,
-            totalKm: 16,
-            totalMin: 42,
-            note: 'Lakeside road past Jal Mahal',
-            stops: [
-              { name: 'Amer Fort & Stepwell', time: '09:00 AM', leg: 'Start point', notes: 'Morning palace walk', lat: 26.9855, lng: 75.8513 },
-              { name: 'Jal Mahal Promenade', time: '12:30 PM', leg: 'Estimated stop leg', notes: 'Man Sagar lake viewpoint', lat: 26.9535, lng: 75.8461 },
-              { name: 'Johari Bazaar Craft Walk', time: '03:30 PM', leg: 'Estimated stop leg', notes: 'Local textiles & dinner', lat: 26.9196, lng: 75.8266 }
-            ]
-          },
-          {
-            id: 'd2-fast',
-            name: 'Route B — Direct Amer Loop',
-            recommended: false,
-            totalKm: 12,
-            totalMin: 32,
-            note: 'Two-stop express morning',
-            stops: [
-              { name: 'Amer Fort & Stepwell', time: '09:00 AM', leg: 'Start point', notes: 'Morning palace walk', lat: 26.9855, lng: 75.8513 },
-              { name: 'Johari Bazaar Craft Walk', time: '01:00 PM', leg: 'Estimated stop leg', notes: 'Direct return to Old City', lat: 26.9196, lng: 75.8266 }
-            ]
-          }
-        ]
-      },
-      'day-3': {
-        label: 'Day 3 Ordered Stops',
-        options: [
-          {
-            id: 'd3-direct',
-            name: 'Route A — Highway Transfer',
-            recommended: true,
-            totalKm: 335,
-            totalMin: 320,
-            note: 'NH62/NH25 intercity highway (est.)',
-            stops: [
-              { name: 'Jaipur Junction / Hotel', time: '08:00 AM', leg: 'Start point', notes: 'Morning departure', lat: 26.9196, lng: 75.7878 },
-              { name: 'Ajmer Highway Stop', time: '10:30 AM', leg: 'Estimated stop leg', notes: 'Tea & refreshment break', lat: 26.4499, lng: 74.6399 },
-              { name: 'Mehrangarh & Blue City', time: '02:30 PM', leg: 'Estimated stop leg', notes: 'Arrival in Jodhpur', lat: 26.2981, lng: 73.0186 }
-            ]
-          }
-        ]
-      }
-    };
-
-    const mapsState = {
-      scope: 'day',
-      day: 'day-1',
-      selectedRouteId: 'd1-scenic',
-      focusedStopIndex: 0
-    };
-
-    function getActiveData() {
-      if (mapsState.scope === 'full') {
-        const allStops = [];
-        let totalKm = 0;
-        let totalMin = 0;
-        ['day-1', 'day-2', 'day-3'].forEach((dKey, dIdx) => {
-          const opt = DAY_ROUTES[dKey].options[0];
-          totalKm += opt.totalKm;
-          totalMin += opt.totalMin;
-          opt.stops.forEach((s, sIdx) => {
-            allStops.push(Object.assign({}, s, {
-              name: `D${dIdx + 1}: ${s.name}`,
-              leg: sIdx === 0 && dIdx === 0 ? 'Trip Start' : s.leg
-            }));
-          });
-        });
-        return {
-          heading: 'Full Trip Ordered Stops',
-          options: [{ id: 'full-trip', name: 'Full Trip Route', recommended: true, totalKm: totalKm, totalMin: totalMin, note: 'Combined 3-day sequence (est.)', stops: allStops }],
-          activeOption: { id: 'full-trip', name: 'Full Trip Route', totalKm: totalKm, totalMin: totalMin, stops: allStops },
-          altOption: null
-        };
-      }
-
-      const dayData = DAY_ROUTES[mapsState.day] || DAY_ROUTES['day-1'];
-      const activeOption = dayData.options.find(o => o.id === mapsState.selectedRouteId) || dayData.options[0];
-      const altOption = dayData.options.find(o => o.id !== activeOption.id) || null;
-      return {
-        heading: dayData.label,
-        options: dayData.options,
-        activeOption: activeOption,
-        altOption: altOption
-      };
-    }
-
-    function renderMapsSection() {
-      const activeTrip = state.trips.find(t => t.id === state.activeTripId) || state.trips[0];
-      if (tripNameEl && activeTrip) tripNameEl.textContent = activeTrip.name;
-
-      const { heading, options, activeOption, altOption } = getActiveData();
-      const stops = activeOption.stops;
-      if (mapsState.focusedStopIndex >= stops.length) mapsState.focusedStopIndex = 0;
-
-      if (seqHeadingEl) seqHeadingEl.textContent = heading;
-      if (seqTotalsEl) seqTotalsEl.textContent = 'Awaiting Google Routes API estimate';
-
-      renderLeafletMap({
-        mapEl,
-        fallbackEl: fallbackOverlayEl,
-        badgeEl,
-        stops,
-        focusedIndex: mapsState.focusedStopIndex,
-        totalsEl: seqTotalsEl,
-        onMarkerSelect: (idx) => {
-          mapsState.focusedStopIndex = idx;
-          window.__yatraRenderMapsSection = renderMapsSection;
-    renderMapsSection();
-        }
-      });
-
-      // Detail Card
-      const focusedStop = stops[mapsState.focusedStopIndex];
-      if (focusedStop) {
-        if (detailOrderEl) detailOrderEl.textContent = `Stop #${mapsState.focusedStopIndex + 1}`;
-        if (detailTimeEl) detailTimeEl.textContent = focusedStop.time;
-        if (detailNameEl) detailNameEl.textContent = focusedStop.name;
-        if (detailDescEl) detailDescEl.textContent = `${focusedStop.leg} — ${focusedStop.notes}`;
-      }
-
-      // Stop List (clicking focuses map marker)
-      stopListEl.innerHTML = '';
-      stops.forEach((stop, idx) => {
-        const hasCoords = Number.isFinite(stop.lat) && Number.isFinite(stop.lng);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `location-item-btn${idx === mapsState.focusedStopIndex ? ' active' : ''}`;
-        btn.innerHTML = `
-          <div class="location-number">${idx + 1}</div>
-          <div>
-            <strong style="display: block; font-size: 0.9375rem;">${stop.name}</strong>
-            <div style="font-size: 0.75rem; color: var(--color-text-secondary);">${stop.time} • ${stop.leg}${hasCoords ? '' : ' • No coordinates (cannot be pinned yet)'}</div>
-          </div>
-        `;
-        btn.addEventListener('click', function () {
-          mapsState.focusedStopIndex = idx;
-          window.__yatraRenderMapsSection = renderMapsSection;
-    renderMapsSection();
-        });
-        stopListEl.appendChild(btn);
-      });
-
-      // Route Comparison Cards
-      compareGridEl.innerHTML = '';
-      options.forEach(opt => {
-        const isSelected = opt.id === activeOption.id;
-        const card = document.createElement('article');
-        card.className = `route-compare-card${isSelected ? ' selected' : ''}`;
-        card.innerHTML = `
-          <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-            <strong style="font-size: 0.875rem;">${opt.name}</strong>
-            ${opt.recommended ? '<span class="route-recommended-badge">Best</span>' : ''}
-          </div>
-          <div class="route-compare-metrics">Est. ${opt.totalKm} km • ~${opt.totalMin} min</div>
-          <div style="font-size: 0.75rem; color: var(--color-text-secondary); margin-bottom: auto;">${opt.note}</div>
-          <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'}" style="width: 100%; min-height: 38px; padding: 6px 10px; font-size: 0.8125rem;">
-            ${isSelected ? 'Selected' : 'Select Route'}
-          </button>
-        `;
-        card.querySelector('button').addEventListener('click', function () {
-          mapsState.selectedRouteId = opt.id;
-          mapsState.focusedStopIndex = 0;
-          window.__yatraRenderMapsSection = renderMapsSection;
-    renderMapsSection();
-          showToast(`Selected "${opt.name}" (Est. ${opt.totalKm} km).`);
-        });
-        compareGridEl.appendChild(card);
-      });
-    }
-
-    scopeButtons.forEach(btn => {
-      btn.addEventListener('click', function () {
-        mapsState.scope = btn.getAttribute('data-maps-scope') || 'day';
-        mapsState.focusedStopIndex = 0;
-        scopeButtons.forEach(b => {
-          const active = b === btn;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        if (daySelectorEl) daySelectorEl.style.display = mapsState.scope === 'day' ? 'flex' : 'none';
-        window.__yatraRenderMapsSection = renderMapsSection;
-    renderMapsSection();
-      });
-    });
-
-    dayButtons.forEach(btn => {
-      btn.addEventListener('click', function () {
-        mapsState.day = btn.getAttribute('data-maps-day') || 'day-1';
-        mapsState.selectedRouteId = DAY_ROUTES[mapsState.day].options[0].id;
-        mapsState.focusedStopIndex = 0;
-        dayButtons.forEach(b => {
-          const active = b === btn;
-          b.classList.toggle('active', active);
-          b.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        window.__yatraRenderMapsSection = renderMapsSection;
-    renderMapsSection();
-      });
-    });
-
-    window.__yatraRenderMapsSection = renderMapsSection;
-    window.__yatraRenderMapsSection = renderMapsSection;
-    renderMapsSection();
-  }
-
   // --- 14. Bookings: Seeded Reference Catalogue & INR Breakdown (No External Payments) ---
   function initBookingsCatalogue() {
     const typeTabs = document.querySelectorAll('#booking-type-tabs [data-btype]');
@@ -5412,6 +5889,741 @@
   function initTripReviews() {
     const formEl = document.getElementById('form-trip-review');
     const headingEl = document.getElementById('review-form-heading');
+    const compTypeEl = document.getElementById('composer-type');
+    const tabBtns = document.querySelectorAll('.ys-comp-tab');
+    const ratingGroup = document.getElementById('composer-rating-group');
+    const ratingEl = document.getElementById('review-rating');
+    const starBtns = document.querySelectorAll('.ys-star-btn');
+    const tripSelectEl = document.getElementById('review-trip-select');
+    const agentGroup = document.getElementById('composer-agent-group');
+    const agentSelectEl = document.getElementById('review-agent-select');
+    const locationEl = document.getElementById('review-location');
+    const tripTagEl = document.getElementById('composer-trip-tag');
+    const bodyEl = document.getElementById('review-body');
+    const mediaInput = document.getElementById('review-media-input');
+    const mediaLabel = document.getElementById('composer-media-label');
+    const mediaHint = document.getElementById('composer-media-hint');
+    const previewsEl = document.getElementById('composer-media-previews');
+    const statusEl = document.getElementById('review-form-status');
+    const draftStatusEl = document.getElementById('composer-draft-status');
+    const submitBtn = document.getElementById('btn-submit-review');
+    const clearDraftBtn = document.getElementById('btn-clear-draft');
+    const feedEl = document.getElementById('trip-reviews-feed');
+    const countBadgeEl = document.getElementById('reviews-count-badge');
+
+    if (!formEl || !feedEl) return;
+
+    const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+    const MAX_IMAGES = 10;
+    const MAX_REEL_DURATION = 60;
+    const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
+
+    let uploadedMedia = [];
+    let draftTimer = null;
+    let feedPosts = [];
+    let pendingReviewToken = null;
+    let pendingJobId = null;
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function draftKey() {
+      return `ys_review_draft_${state.userId || 'anon'}`;
+    }
+
+    function setFormStatus(msg, isError) {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.style.color = isError ? 'var(--color-state-error)' : 'var(--color-state-success)';
+      statusEl.style.fontWeight = '700';
+    }
+
+    function saveDraftNow() {
+      try {
+        const draft = {
+          type: compTypeEl?.value || 'post',
+          rating: Number(ratingEl?.value || 5),
+          caption: bodyEl?.value || '',
+          tripId: tripSelectEl?.value || '',
+          agentId: agentSelectEl?.value || '',
+          locationTag: locationEl?.value || '',
+          tripTag: tripTagEl?.value || '',
+          updatedAt: Date.now(),
+        };
+        localStorage.setItem(draftKey(), JSON.stringify(draft));
+        if (draftStatusEl) draftStatusEl.textContent = 'Draft saved';
+      } catch {}
+    }
+
+    function scheduleDraftSave() {
+      if (draftStatusEl) draftStatusEl.textContent = 'Saving draft...';
+      clearTimeout(draftTimer);
+      draftTimer = setTimeout(saveDraftNow, 450);
+    }
+
+    function setRating(val) {
+      const n = Math.min(5, Math.max(1, Number(val) || 5));
+      if (ratingEl) ratingEl.value = String(n);
+      starBtns.forEach(b => {
+        const active = Number(b.getAttribute('data-star')) <= n;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-secondary', !active);
+      });
+    }
+
+    function setComposerType(nextType, keepMedia = false) {
+      const t = ['post', 'reel', 'review'].includes(nextType) ? nextType : 'post';
+      if (compTypeEl) compTypeEl.value = t;
+      tabBtns.forEach(b => {
+        const active = b.getAttribute('data-comp-type') === t;
+        b.classList.toggle('btn-primary', active);
+        b.classList.toggle('btn-secondary', !active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (headingEl) {
+        headingEl.textContent = t === 'reel' ? 'Upload Reel' : (t === 'review' ? 'Write Review' : 'Create Post');
+      }
+      if (submitBtn) {
+        submitBtn.textContent = t === 'reel' ? 'Publish Reel' : (t === 'review' ? 'Publish Review' : 'Publish Post');
+      }
+      if (ratingGroup) ratingGroup.style.display = t === 'review' ? 'block' : 'none';
+      if (agentGroup) agentGroup.style.display = t === 'review' ? 'block' : 'none';
+
+      if (mediaInput) {
+        if (t === 'reel') {
+          mediaInput.accept = 'video/mp4,video/webm';
+          mediaInput.multiple = false;
+          if (mediaLabel) mediaLabel.textContent = 'Reel Video (MP4 or WebM • Max 60 s, 50 MB)';
+          if (mediaHint) mediaHint.textContent = 'Uploaded via signed R2 URL. Duration and file type are verified on client and server.';
+        } else {
+          mediaInput.accept = 'image/jpeg,image/png,image/webp';
+          mediaInput.multiple = true;
+          if (mediaLabel) mediaLabel.textContent = 'Photos (JPG, PNG, WebP • Max 5 MB each, up to 10)';
+          if (mediaHint) mediaHint.textContent = 'Uploaded via signed R2 URLs. EXIF/GPS location metadata is automatically stripped from all images.';
+        }
+      }
+      if (!keepMedia) {
+        uploadedMedia = [];
+        renderMediaPreviews();
+      }
+    }
+
+    function renderMediaPreviews() {
+      if (!previewsEl) return;
+      previewsEl.innerHTML = uploadedMedia.map((m, idx) => {
+        const mediaEl = m.mediaType === 'video'
+          ? `<video src="${esc(m.url)}" controls muted style="width:160px;height:110px;object-fit:cover;border-radius:6px;display:block;"></video>`
+          : `<img src="${esc(m.url)}" alt="Uploaded media" style="width:110px;height:110px;object-fit:cover;border-radius:6px;display:block;">`;
+        return `
+          <div style="position:relative;border:1.5px solid var(--color-border-subtle);border-radius:8px;padding:6px;background:var(--color-surface-subtle);">
+            ${mediaEl}
+            <div style="font-size:0.7rem;color:var(--color-text-secondary);margin-top:4px;">${m.mediaType === 'image' ? 'EXIF stripped' : `${Math.round(m.duration || 0)}s`}</div>
+            <button type="button" class="btn btn-secondary ys-rm-media" data-idx="${idx}" style="margin-top:4px;min-height:26px;padding:2px 8px;font-size:0.72rem;width:100%;">Remove</button>
+          </div>
+        `;
+      }).join('');
+      previewsEl.querySelectorAll('.ys-rm-media').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.getAttribute('data-idx'));
+          uploadedMedia.splice(idx, 1);
+          renderMediaPreviews();
+        });
+      });
+    }
+
+    function getVideoDuration(file) {
+      return new Promise((resolve, reject) => {
+        const video = document.createElement('video');
+        video.preload = 'metadata';
+        const objUrl = URL.createObjectURL(file);
+        video.onloadedmetadata = () => {
+          URL.revokeObjectURL(objUrl);
+          resolve(video.duration);
+        };
+        video.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error('Could not read video metadata.'));
+        };
+        video.src = objUrl;
+      });
+    }
+
+    async function uploadSingleFile(file, mediaType, duration = null) {
+      const signRes = await apiFetch('/api/reviews/upload-url', {
+        method: 'POST',
+        body: JSON.stringify({ mediaType, mimeType: file.type, size: file.size, duration }),
+      });
+      const putRes = await fetch(signRes.uploadUrl, {
+        method: 'PUT',
+        credentials: 'include',
+        body: file,
+      });
+      const putJson = await putRes.json().catch(() => ({}));
+      if (!putRes.ok || !putJson.ok) {
+        throw new Error(putJson.message || 'Upload failed.');
+      }
+      return putJson;
+    }
+
+    function syncTripAndAgentOptions() {
+      if (tripSelectEl) {
+        const current = tripSelectEl.value;
+        tripSelectEl.innerHTML = '<option value="">No linked trip</option>' +
+          (state.trips || []).map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${esc(t.destination)})</option>`).join('');
+        if (current) tripSelectEl.value = current;
+      }
+      if (agentSelectEl && agentSelectEl.options.length <= 1) {
+        fetch('/api/experts', { credentials: 'include' })
+          .then(r => r.json())
+          .then(data => {
+            const list = Array.isArray(data?.experts) ? data.experts : [];
+            agentSelectEl.innerHTML = '<option value="">No agent selected</option>' +
+              list.map(a => `<option value="${esc(a.id)}">${esc(a.businessName || a.name || 'Expert')}</option>`).join('');
+          })
+          .catch(() => {});
+      }
+    }
+
+    const filterBtns = document.querySelectorAll('.ys-feed-filter');
+    const loadMoreBtn = document.getElementById('btn-feed-load-more');
+    const sentinelEl = document.getElementById('feed-infinite-sentinel');
+    let activeFilter = 'latest';
+    let feedHasMore = false;
+    let feedNextOffset = 0;
+    let feedLoading = false;
+    const carouselIdx = new Map();
+    const commentsCache = new Map();
+    const openCommentBoxes = new Set();
+
+    function isDataSaver() {
+      return Boolean(navigator.connection && navigator.connection.saveData);
+    }
+
+    function buildPostCardHtml(p) {
+      const stars = p.type === 'review' && p.rating ? `<span class="badge badge-saffron">${'★'.repeat(p.rating)} ${p.rating}/5</span>` : '';
+      const verifiedBadge = p.verifiedTrip ? `<span class="badge badge-teal">Verified trip</span>` : '';
+      const typeBadge = `<span class="badge badge-teal" style="text-transform:capitalize;">${esc(p.type)}</span>`;
+      const mediaList = Array.isArray(p.media) ? p.media : [];
+      let mediaHtml = '';
+      if (mediaList.length === 1 && mediaList[0].type === 'video') {
+        const m = mediaList[0];
+        const ds = isDataSaver();
+        mediaHtml = `
+          <div class="ys-reel-wrap" style="position:relative;margin-top:10px;border-radius:10px;overflow:hidden;border:1.5px solid var(--color-border-subtle);background:#0f172a;">
+            <video class="ys-reel-video" src="${esc(m.url)}" muted playsinline loop ${ds ? 'controls preload="metadata"' : 'preload="metadata"'} style="width:100%;max-height:360px;display:block;object-fit:contain;"></video>
+            <button type="button" class="btn btn-secondary ys-mute-toggle" style="position:absolute;bottom:10px;right:10px;min-height:30px;padding:4px 10px;font-size:0.75rem;">
+              ${ds ? 'Data Saver: Tap to Play' : 'Tap to Unmute'}
+            </button>
+          </div>`;
+      } else if (mediaList.length > 0) {
+        const idx = Math.min(carouselIdx.get(p.id) || 0, mediaList.length - 1);
+        const cur = mediaList[idx];
+        mediaHtml = `
+          <div class="ys-carousel" data-post-id="${esc(p.id)}" style="position:relative;margin-top:10px;border-radius:10px;overflow:hidden;border:1.5px solid var(--color-border-subtle);background:var(--color-surface-subtle);">
+            <img src="${esc(cur.url)}" alt="Post photo ${idx + 1} of ${mediaList.length}" style="width:100%;max-height:340px;object-fit:cover;display:block;">
+            ${mediaList.length > 1 ? `
+              <button type="button" class="btn btn-secondary ys-car-prev" data-post-id="${esc(p.id)}" aria-label="Previous photo" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);min-height:32px;padding:4px 10px;">‹</button>
+              <button type="button" class="btn btn-secondary ys-car-next" data-post-id="${esc(p.id)}" aria-label="Next photo" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);min-height:32px;padding:4px 10px;">›</button>
+              <span style="position:absolute;bottom:8px;right:10px;background:rgba(17,24,39,0.75);color:#fff;font-size:0.74rem;padding:2px 8px;border-radius:999px;">${idx + 1} / ${mediaList.length}</span>
+            ` : ''}
+          </div>`;
+      }
+
+      const commentsOpen = openCommentBoxes.has(p.id);
+      const cachedComments = commentsCache.get(p.id) || [];
+      const commentsSection = commentsOpen ? `
+        <div class="ys-comments-box" data-post-id="${esc(p.id)}" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--color-border-subtle);">
+          <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">
+            ${cachedComments.length ? cachedComments.map(c => `<div style="font-size:0.84rem;"><strong>${esc(c.authorName)}</strong> ${esc(c.body)}</div>`).join('') : '<span style="font-size:0.8rem;color:var(--color-text-secondary);">No comments yet.</span>'}
+          </div>
+          <form class="ys-comment-form" data-post-id="${esc(p.id)}" style="display:flex;gap:6px;">
+            <input type="text" class="modal-input ys-comment-input" placeholder="Add a comment..." maxlength="600" style="flex:1;min-height:34px;padding:4px 10px;" required>
+            <button type="submit" class="btn btn-primary" style="min-height:34px;padding:4px 12px;">Post</button>
+          </form>
+        </div>` : '';
+
+      return `
+        <article class="trip-review-card" data-post-id="${esc(p.id)}" style="padding:14px;border:1.5px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-default);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong>${esc(p.authorName || 'Traveler')}</strong>
+              <span style="font-size:0.76rem;color:var(--color-text-secondary);margin-left:6px;">${p.createdAt ? new Date(p.createdAt).toLocaleDateString() : ''}</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              ${typeBadge}${stars}${verifiedBadge}
+              ${p.isOwner ? `
+                <button type="button" class="btn btn-secondary ys-post-edit" data-post-id="${esc(p.id)}" style="min-height:28px;padding:2px 8px;font-size:0.75rem;">Edit</button>
+                <button type="button" class="btn btn-secondary ys-post-del" data-post-id="${esc(p.id)}" style="min-height:28px;padding:2px 8px;font-size:0.75rem;color:var(--color-state-error);">Delete</button>
+              ` : ''}
+            </div>
+          </div>
+          <p class="ys-post-caption" style="margin:8px 0 0;white-space:pre-line;line-height:1.5;">${esc(p.caption)}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:0.78rem;color:var(--color-text-secondary);">
+            ${p.locationTag ? `<span>Location: ${esc(p.locationTag)}</span>` : ''}
+            ${p.tripTag ? `<span>Tag: ${esc(p.tripTag)}</span>` : ''}
+            ${p.tripName ? `<span>Trip: ${esc(p.tripName)}</span>` : ''}
+            ${p.agentName ? `<span>Agent: ${esc(p.agentName)}</span>` : ''}
+          </div>
+          ${p.agentReply ? `<div style="margin-top:8px;padding:8px 10px;border-left:3px solid var(--color-brand-saffron);background:var(--color-surface-subtle);font-size:0.84rem;"><strong>Agent Reply:</strong> ${esc(p.agentReply)}</div>` : ''}
+          ${mediaHtml}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--color-border-subtle);align-items:center;">
+            <button type="button" class="btn ${p.likedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-like" data-post-id="${esc(p.id)}" aria-pressed="${p.likedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">♥ ${Number(p.likeCount || 0)}</button>
+            <button type="button" class="btn btn-secondary ys-post-cmt" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">💬 ${Number(p.commentCount || 0)}</button>
+            <button type="button" class="btn ${p.savedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-save" data-post-id="${esc(p.id)}" aria-pressed="${p.savedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">${p.savedByMe ? 'Saved' : 'Save'}</button>
+            <button type="button" class="btn btn-secondary ys-post-share" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">Share</button>
+            <button type="button" class="btn btn-secondary ys-post-report" data-post-id="${esc(p.id)}" style="margin-left:auto;min-height:32px;padding:4px 10px;font-size:0.78rem;color:var(--color-text-secondary);">Report</button>
+          </div>
+          ${commentsSection}
+        </article>
+      `;
+    }
+
+    let videoObserver = null;
+    function setupVideoAutoplay() {
+      if (videoObserver) videoObserver.disconnect();
+      if (isDataSaver() || typeof IntersectionObserver === 'undefined') return;
+      videoObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          const vid = entry.target;
+          if (entry.isIntersecting) {
+            vid.play().catch(() => {});
+          } else {
+            vid.pause();
+          }
+        });
+      }, { threshold: 0.6 });
+      feedEl.querySelectorAll('.ys-reel-video').forEach(v => videoObserver.observe(v));
+    }
+
+    function renderFeedPreview(append = false, newItems = []) {
+      if (countBadgeEl) countBadgeEl.textContent = `${feedPosts.length} Post${feedPosts.length === 1 ? '' : 's'}`;
+      if (!feedPosts.length) {
+        feedEl.innerHTML = '<div class="empty-state-card" style="padding:var(--space-lg);"><h3 class="empty-state-title">No community posts yet</h3><p class="empty-state-desc">Publish a Post, Reel, or Review, or try a different filter.</p></div>';
+        if (loadMoreBtn) loadMoreBtn.style.display = 'none';
+        return;
+      }
+      if (append && newItems.length) {
+        // Append only new nodes so keyboard focus on existing cards/buttons is preserved
+        const frag = document.createDocumentFragment();
+        const tmp = document.createElement('div');
+        tmp.innerHTML = newItems.map(buildPostCardHtml).join('');
+        while (tmp.firstElementChild) frag.appendChild(tmp.firstElementChild);
+        feedEl.appendChild(frag);
+      } else {
+        feedEl.innerHTML = feedPosts.map(buildPostCardHtml).join('');
+      }
+      if (loadMoreBtn) {
+        loadMoreBtn.style.display = feedHasMore ? 'inline-flex' : 'none';
+      }
+      setupVideoAutoplay();
+    }
+
+    async function loadPosts(append = false) {
+      if (feedLoading) return;
+      syncTripAndAgentOptions();
+      if (!state.isAuthenticated) {
+        renderFeedPreview(false);
+        return;
+      }
+      feedLoading = true;
+      try {
+        const offset = append ? feedNextOffset : 0;
+        const res = await apiFetch(`/api/reviews/posts?filter=${encodeURIComponent(activeFilter)}&limit=6&offset=${offset}`);
+        const items = Array.isArray(res.posts) ? res.posts : [];
+        feedHasMore = Boolean(res.hasMore);
+        feedNextOffset = res.nextOffset ?? 0;
+        if (append) {
+          feedPosts = [...feedPosts, ...items];
+          renderFeedPreview(true, items);
+        } else {
+          feedPosts = items;
+          renderFeedPreview(false);
+        }
+      } catch {
+        if (!append) {
+          feedPosts = [];
+          renderFeedPreview(false);
+        }
+      } finally {
+        feedLoading = false;
+      }
+    }
+
+    window.__yatraRenderReviews = () => loadPosts(false);
+
+    filterBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeFilter = btn.getAttribute('data-filter') || 'latest';
+        filterBtns.forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-secondary', !active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        loadPosts(false);
+      });
+    });
+
+    if (loadMoreBtn) {
+      loadMoreBtn.addEventListener('click', () => loadPosts(true));
+    }
+
+    if (sentinelEl && typeof IntersectionObserver !== 'undefined') {
+      const infObs = new IntersectionObserver(entries => {
+        if (entries.some(e => e.isIntersecting) && feedHasMore && !feedLoading) {
+          loadPosts(true);
+        }
+      }, { rootMargin: '120px' });
+      infObs.observe(sentinelEl);
+    }
+
+    feedEl.addEventListener('click', async e => {
+      const muteBtn = e.target.closest('.ys-mute-toggle');
+      if (muteBtn) {
+        const vid = muteBtn.parentElement?.querySelector('.ys-reel-video');
+        if (vid) {
+          if (vid.paused) vid.play().catch(() => {});
+          vid.muted = !vid.muted;
+          muteBtn.textContent = vid.muted ? 'Tap to Unmute' : 'Sound On';
+        }
+        return;
+      }
+
+      const prevBtn = e.target.closest('.ys-car-prev');
+      const nextBtn = e.target.closest('.ys-car-next');
+      if (prevBtn || nextBtn) {
+        const pid = (prevBtn || nextBtn).getAttribute('data-post-id');
+        const p = feedPosts.find(x => x.id === pid);
+        if (!p || !p.media?.length) return;
+        const cur = carouselIdx.get(pid) || 0;
+        const next = prevBtn
+          ? (cur - 1 + p.media.length) % p.media.length
+          : (cur + 1) % p.media.length;
+        carouselIdx.set(pid, next);
+        renderFeedPreview(false);
+        return;
+      }
+
+      const likeBtn = e.target.closest('.ys-post-like');
+      if (likeBtn) {
+        const pid = likeBtn.getAttribute('data-post-id');
+        try {
+          const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}/like`, { method: 'POST' });
+          feedPosts = feedPosts.map(p => p.id === pid ? { ...p, likedByMe: res.liked, likeCount: res.likeCount } : p);
+          renderFeedPreview(false);
+        } catch (err) { showToast(err.message || 'Could not update like.'); }
+        return;
+      }
+
+      const saveBtn = e.target.closest('.ys-post-save');
+      if (saveBtn) {
+        const pid = saveBtn.getAttribute('data-post-id');
+        try {
+          const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}/save`, { method: 'POST' });
+          feedPosts = feedPosts.map(p => p.id === pid ? { ...p, savedByMe: res.saved, saveCount: res.saveCount } : p);
+          renderFeedPreview(false);
+        } catch (err) { showToast(err.message || 'Could not update save.'); }
+        return;
+      }
+
+      const cmtBtn = e.target.closest('.ys-post-cmt');
+      if (cmtBtn) {
+        const pid = cmtBtn.getAttribute('data-post-id');
+        if (openCommentBoxes.has(pid)) {
+          openCommentBoxes.delete(pid);
+          renderFeedPreview(false);
+        } else {
+          openCommentBoxes.add(pid);
+          try {
+            const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}/comments`);
+            commentsCache.set(pid, res.comments || []);
+          } catch {}
+          renderFeedPreview(false);
+        }
+        return;
+      }
+
+      const shareBtn = e.target.closest('.ys-post-share');
+      if (shareBtn) {
+        const pid = shareBtn.getAttribute('data-post-id');
+        const link = `${window.location.origin}/app.html?post=${encodeURIComponent(pid)}#section-trip-reviews`;
+        await navigator.clipboard.writeText(link).catch(() => {});
+        showToast('Post link copied to clipboard.');
+        return;
+      }
+
+      const editBtn = e.target.closest('.ys-post-edit');
+      if (editBtn) {
+        const pid = editBtn.getAttribute('data-post-id');
+        const p = feedPosts.find(x => x.id === pid);
+        if (!p) return;
+        const nextCaption = window.prompt('Edit your caption:', p.caption);
+        if (nextCaption === null) return;
+        try {
+          const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ caption: nextCaption }),
+          });
+          feedPosts = feedPosts.map(x => x.id === pid ? { ...x, caption: res.post.caption } : x);
+          renderFeedPreview(false);
+          showToast('Post updated.');
+        } catch (err) { showToast(err.message || 'Could not update post.'); }
+        return;
+      }
+
+      const delBtn = e.target.closest('.ys-post-del');
+      if (delBtn) {
+        const pid = delBtn.getAttribute('data-post-id');
+        if (!window.confirm('Delete this post?')) return;
+        try {
+          await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+          feedPosts = feedPosts.filter(x => x.id !== pid);
+          renderFeedPreview(false);
+          showToast('Post deleted.');
+        } catch (err) { showToast(err.message || 'Could not delete post.'); }
+        return;
+      }
+
+      const repBtn = e.target.closest('.ys-post-report');
+      if (repBtn) {
+        const pid = repBtn.getAttribute('data-post-id');
+        const reason = window.prompt('Report reason (spam, harassment, misleading, inappropriate, other):', 'spam');
+        if (!reason) return;
+        try {
+          const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}/report`, {
+            method: 'POST',
+            body: JSON.stringify({ reason: reason.trim().toLowerCase() }),
+          });
+          if (res.autoHidden) {
+            feedPosts = feedPosts.filter(x => x.id !== pid);
+            renderFeedPreview(false);
+            showToast('Post hidden pending admin review.');
+          } else {
+            showToast('Report submitted to moderators.');
+          }
+        } catch (err) { showToast(err.message || 'Could not submit report.'); }
+      }
+    });
+
+    feedEl.addEventListener('submit', async e => {
+      const form = e.target.closest('.ys-comment-form');
+      if (!form) return;
+      e.preventDefault();
+      const pid = form.getAttribute('data-post-id');
+      const input = form.querySelector('.ys-comment-input');
+      const body = input?.value?.trim() || '';
+      if (!body) return;
+      try {
+        const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ body }),
+        });
+        const list = commentsCache.get(pid) || [];
+        commentsCache.set(pid, [...list, res.comment]);
+        feedPosts = feedPosts.map(p => p.id === pid ? { ...p, commentCount: Number(p.commentCount || 0) + 1 } : p);
+        renderFeedPreview(false);
+      } catch (err) {
+        showToast(err.message || 'Could not post comment.');
+      }
+    });
+
+    tabBtns.forEach(b => {
+      b.addEventListener('click', () => {
+        setComposerType(b.getAttribute('data-comp-type') || 'post');
+        scheduleDraftSave();
+      });
+    });
+
+    starBtns.forEach(b => {
+      b.addEventListener('click', () => {
+        setRating(b.getAttribute('data-star'));
+        scheduleDraftSave();
+      });
+    });
+
+    [bodyEl, tripSelectEl, agentSelectEl, locationEl, tripTagEl].forEach(el => {
+      if (el) el.addEventListener('input', scheduleDraftSave);
+      if (el) el.addEventListener('change', scheduleDraftSave);
+    });
+
+    if (mediaInput) {
+      mediaInput.addEventListener('change', async () => {
+        const files = Array.from(mediaInput.files || []);
+        if (!files.length) return;
+        const type = compTypeEl?.value || 'post';
+        setFormStatus('', false);
+
+        try {
+          if (type === 'reel') {
+            const file = files[0];
+            if (!VIDEO_MIMES.has(file.type)) throw new Error('Reels must be MP4 or WebM.');
+            if (file.size > MAX_VIDEO_BYTES) throw new Error('Reels must be 50 MB or smaller.');
+            const duration = await getVideoDuration(file);
+            if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_REEL_DURATION) {
+              throw new Error('Reels must be 60 seconds or shorter.');
+            }
+            setFormStatus('Uploading reel to R2...', false);
+            const up = await uploadSingleFile(file, 'video', duration);
+            uploadedMedia = [up];
+          } else {
+            if (uploadedMedia.length + files.length > MAX_IMAGES) {
+              throw new Error(`Maximum ${MAX_IMAGES} images allowed per post.`);
+            }
+            for (const file of files) {
+              if (!IMAGE_MIMES.has(file.type)) throw new Error('Images must be JPG, PNG, or WebP.');
+              if (file.size > MAX_IMAGE_BYTES) throw new Error('Each image must be 5 MB or smaller.');
+              setFormStatus(`Uploading ${file.name} via signed R2 URL...`, false);
+              const up = await uploadSingleFile(file, 'image', null);
+              uploadedMedia.push(up);
+            }
+          }
+          renderMediaPreviews();
+          setFormStatus('Media uploaded and verified.', false);
+        } catch (err) {
+          setFormStatus(err.message || 'Could not upload media.', true);
+        } finally {
+          mediaInput.value = '';
+        }
+      });
+    }
+
+    if (clearDraftBtn) {
+      clearDraftBtn.addEventListener('click', () => {
+        localStorage.removeItem(draftKey());
+        if (bodyEl) bodyEl.value = '';
+        if (locationEl) locationEl.value = '';
+        if (tripTagEl) tripTagEl.value = '';
+        if (tripSelectEl) tripSelectEl.value = '';
+        if (agentSelectEl) agentSelectEl.value = '';
+        setRating(5);
+        uploadedMedia = [];
+        renderMediaPreviews();
+        if (draftStatusEl) draftStatusEl.textContent = 'Draft cleared';
+        setFormStatus('', false);
+      });
+    }
+
+    formEl.addEventListener('submit', async e => {
+      e.preventDefault();
+      const type = compTypeEl?.value || 'post';
+      const caption = bodyEl?.value?.trim() || '';
+      if (!caption) {
+        setFormStatus('Please write a caption or review.', true);
+        return;
+      }
+      if (type === 'reel' && uploadedMedia.length !== 1) {
+        setFormStatus('Please upload 1 MP4 or WebM video for your reel.', true);
+        return;
+      }
+      submitBtn.disabled = true;
+      setFormStatus('Publishing...', false);
+      try {
+        const payload = {
+          type,
+          caption,
+          rating: type === 'review' ? Number(ratingEl?.value || 5) : null,
+          tripId: tripSelectEl?.value || null,
+          agentId: type === 'review' ? (agentSelectEl?.value || null) : null,
+          jobId: type === 'review' ? pendingJobId : null,
+          reviewToken: type === 'review' ? pendingReviewToken : null,
+          locationTag: locationEl?.value?.trim() || '',
+          tripTag: tripTagEl?.value?.trim() || '',
+          media: uploadedMedia.map(m => ({
+            r2Key: m.r2Key,
+            mediaType: m.mediaType,
+            mimeType: m.mimeType,
+            size: m.size,
+            duration: m.duration,
+          })),
+        };
+        const res = await apiFetch('/api/reviews/posts', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        feedPosts = [res.post, ...feedPosts];
+        pendingReviewToken = null;
+        pendingJobId = null;
+        localStorage.removeItem(draftKey());
+        if (bodyEl) bodyEl.value = '';
+        if (locationEl) locationEl.value = '';
+        if (tripTagEl) tripTagEl.value = '';
+        uploadedMedia = [];
+        renderMediaPreviews();
+        renderFeedPreview();
+        if (draftStatusEl) draftStatusEl.textContent = 'Published';
+        setFormStatus('Published to YatraSathi feed!', false);
+        showToast('Published!');
+      } catch (err) {
+        setFormStatus(err.message || 'Could not publish.', true);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // Restore draft if present
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey()) || 'null');
+      if (saved) {
+        setComposerType(saved.type || 'post', true);
+        setRating(saved.rating || 5);
+        if (bodyEl && saved.caption) bodyEl.value = saved.caption;
+        if (locationEl && saved.locationTag) locationEl.value = saved.locationTag;
+        if (tripTagEl && saved.tripTag) tripTagEl.value = saved.tripTag;
+        if (draftStatusEl && saved.caption) draftStatusEl.textContent = 'Draft restored';
+      } else {
+        setComposerType('post', true);
+        setRating(5);
+      }
+    } catch {
+      setComposerType('post', true);
+      setRating(5);
+    }
+
+    loadPosts();
+
+    // Pre-fill verified review invite if ?reviewToken=... is in URL
+    const urlParams = new URLSearchParams(window.location.search);
+    const revTok = urlParams.get('reviewToken');
+    if (revTok && state.isAuthenticated) {
+      apiFetch(`/api/reviews/invite/${encodeURIComponent(revTok)}`)
+        .then(res => {
+          if (res?.ok && res.invite) {
+            pendingReviewToken = res.invite.token;
+            pendingJobId = res.invite.jobId;
+            setComposerType('review', true);
+            syncTripAndAgentOptions();
+            setTimeout(() => {
+              if (agentSelectEl && res.invite.agentId) agentSelectEl.value = res.invite.agentId;
+            }, 350);
+            if (locationEl && res.invite.city && !locationEl.value) locationEl.value = res.invite.city;
+            setFormStatus(`Verified trip review invite for ${res.invite.agentName || 'your expert'}.`, false);
+            if (res.invite.googlePlaceId && statusEl) {
+              const gLink = document.createElement('a');
+              gLink.href = `https://search.google.com/local/writereview?placeid=${encodeURIComponent(res.invite.googlePlaceId)}`;
+              gLink.target = '_blank';
+              gLink.rel = 'noopener noreferrer';
+              gLink.className = 'btn btn-secondary';
+              gLink.style.cssText = 'margin-left:8px;min-height:28px;padding:3px 10px;font-size:0.78rem;';
+              gLink.textContent = 'Review us on Google too ↗';
+              statusEl.appendChild(gLink);
+            }
+          }
+        })
+        .catch(err => setFormStatus(err.message || 'Review invite link is invalid or expired.', true));
+    }
+  }
+
+  function _unusedLegacyInitTripReviews() {
+    const formEl = document.getElementById('form-trip-review');
+    const headingEl = document.getElementById('review-form-heading');
     const editIdEl = document.getElementById('review-edit-id');
     const tripSelectEl = document.getElementById('review-trip-select');
     const titleEl = document.getElementById('review-title');
@@ -5727,7 +6939,6 @@
     initDashboard();
     initExploreIndiaExplorer();
     initMyTripsManager();
-    initMapsAndRoutesSection();
     initExpensesLedger();
     initAchievementsTracker();
     initProfileSettings();
@@ -5744,9 +6955,15 @@
     import(new URL('booking/booking.js', window.location.href).href)
       .then(m => m.renderNextFlightCard && m.renderNextFlightCard())
       .catch(() => {});
-    const hashSection = (window.location.hash || '').replace('#', '').split('/')[0].trim();
-    if (hashSection && !COMING_SOON_SECTIONS.has(hashSection) && document.getElementById(`section-${hashSection}`)) {
-      switchSection(hashSection);
-    }
+    const handleHashRoute = () => {
+      const hashSection = (window.location.hash || '').replace('#', '').split('/')[0].trim();
+      if (hashSection === 'maps' || hashSection === 'maps-routes') {
+        switchSection('dashboard');
+      } else if (hashSection && !COMING_SOON_SECTIONS.has(hashSection) && document.getElementById(`section-${hashSection}`)) {
+        switchSection(hashSection);
+      }
+    };
+    handleHashRoute();
+    window.addEventListener('hashchange', handleHashRoute);
   });
 })();
