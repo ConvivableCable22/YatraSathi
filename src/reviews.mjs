@@ -266,27 +266,92 @@ function extForMime(mime) {
   return '';
 }
 
+async function ensureMediaBlobsTable(db) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS media_blobs (
+        r2_key TEXT PRIMARY KEY,
+        mime_type TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        data_base64 TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`
+    )
+    .run()
+    .catch(() => {});
+}
+
+function uint8ToBase64(bytes) {
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+function base64ToUint8(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function putMediaObject(env, r2Key, finalBytes, mimeType) {
+  if (env.REVIEWS_BUCKET) {
+    await env.REVIEWS_BUCKET.put(r2Key, finalBytes, { httpMetadata: { contentType: mimeType } });
+    return;
+  }
+  await ensureMediaBlobsTable(env.DB);
+  const b64 = uint8ToBase64(finalBytes);
+  await env.DB.prepare(
+    `INSERT INTO media_blobs (r2_key, mime_type, size, data_base64, created_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(r2_key) DO UPDATE SET mime_type = excluded.mime_type, size = excluded.size, data_base64 = excluded.data_base64`
+  ).bind(r2Key, mimeType, finalBytes.byteLength, b64, new Date().toISOString()).run();
+}
+
+async function headMediaObject(env, r2Key) {
+  if (env.REVIEWS_BUCKET) {
+    return await env.REVIEWS_BUCKET.head(r2Key);
+  }
+  await ensureMediaBlobsTable(env.DB);
+  const row = await env.DB.prepare(`SELECT mime_type, size FROM media_blobs WHERE r2_key = ?`).bind(r2Key).first();
+  if (!row) return null;
+  return { size: Number(row.size || 0), httpMetadata: { contentType: row.mime_type } };
+}
+
+async function getMediaObject(env, r2Key) {
+  if (env.REVIEWS_BUCKET) {
+    const obj = await env.REVIEWS_BUCKET.get(r2Key);
+    if (!obj) return null;
+    const headers = new Headers();
+    obj.writeHttpMetadata(headers);
+    return { body: obj.body, headers };
+  }
+  await ensureMediaBlobsTable(env.DB);
+  const row = await env.DB.prepare(`SELECT mime_type, data_base64 FROM media_blobs WHERE r2_key = ?`).bind(r2Key).first();
+  if (!row) return null;
+  const headers = new Headers({ 'Content-Type': row.mime_type || 'application/octet-stream' });
+  return { body: base64ToUint8(row.data_base64), headers };
+}
+
 export async function handleReviewsRequest(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method;
   const db = env.DB;
 
-  // 1. Public/Authenticated media serving from R2
+  // 1. Public/Authenticated media serving (R2 or D1 fallback)
   const mediaMatch = path.match(/^\/api\/reviews\/media\/(.+)$/);
   if (mediaMatch && (method === 'GET' || method === 'HEAD')) {
     const r2Key = decodeURIComponent(mediaMatch[1]);
-    if (!env.REVIEWS_BUCKET) {
-      return jsonResp({ ok: false, code: 'R2_UNAVAILABLE', message: 'Media storage is not configured.' }, 500);
-    }
-    const obj = await env.REVIEWS_BUCKET.get(r2Key);
-    if (!obj) {
+    const mediaObj = await getMediaObject(env, r2Key);
+    if (!mediaObj) {
       return jsonResp({ ok: false, code: 'NOT_FOUND', message: 'Media not found.' }, 404);
     }
-    const headers = new Headers();
-    obj.writeHttpMetadata(headers);
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-    return new Response(method === 'HEAD' ? null : obj.body, { status: 200, headers });
+    mediaObj.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    return new Response(method === 'HEAD' ? null : mediaObj.body, { status: 200, headers: mediaObj.headers });
   }
 
   // 2. Signed Upload URL Issuance (POST /api/reviews/upload-url)
@@ -353,13 +418,13 @@ export async function handleReviewsRequest(request, env) {
     if (!payload || payload.userId !== authCheck.user.id) {
       return jsonResp({ ok: false, code: 'INVALID_UPLOAD_TOKEN', message: 'Upload URL is invalid or expired.' }, 403);
     }
-    if (!env.REVIEWS_BUCKET) {
-      return jsonResp({ ok: false, code: 'R2_UNAVAILABLE', message: 'Media storage is not configured.' }, 500);
-    }
 
     const rawBuf = await request.arrayBuffer();
     if (!rawBuf || rawBuf.byteLength === 0) {
       return jsonResp({ ok: false, code: 'EMPTY_FILE', message: 'Uploaded file is empty.' }, 400);
+    }
+    if (!env.REVIEWS_BUCKET && rawBuf.byteLength > 1500000) {
+      return jsonResp({ ok: false, code: 'FILE_TOO_LARGE', message: 'Media exceeds 1.5 MB D1 fallback limit (enable R2 for larger files).' }, 400);
     }
     if (rawBuf.byteLength > payload.maxSize) {
       return jsonResp({
@@ -385,9 +450,7 @@ export async function handleReviewsRequest(request, env) {
       ? stripImageLocationMetadata(rawBytes, detectedMime)
       : rawBytes;
 
-    await env.REVIEWS_BUCKET.put(payload.r2Key, finalBytes, {
-      httpMetadata: { contentType: detectedMime },
-    });
+    await putMediaObject(env, payload.r2Key, finalBytes, detectedMime);
 
     return jsonResp({
       ok: true,
@@ -569,9 +632,9 @@ export async function handleReviewsRequest(request, env) {
       if (!r2Key.startsWith(`reviews/${authCheck.user.id}/`)) {
         return jsonResp({ ok: false, code: 'FORBIDDEN_MEDIA', message: 'Invalid media ownership.' }, 403);
       }
-      const head = env.REVIEWS_BUCKET ? await env.REVIEWS_BUCKET.head(r2Key) : null;
+      const head = await headMediaObject(env, r2Key);
       if (!head) {
-        return jsonResp({ ok: false, code: 'MEDIA_NOT_FOUND', message: 'Uploaded media could not be verified in R2.' }, 400);
+        return jsonResp({ ok: false, code: 'MEDIA_NOT_FOUND', message: 'Uploaded media could not be verified.' }, 400);
       }
       verifiedMedia.push({
         id: `med_${crypto.randomUUID().slice(0, 14)}`,

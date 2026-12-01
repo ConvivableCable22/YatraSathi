@@ -68,12 +68,6 @@
       }
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "REVIEWS_BUCKET",
-      "bucket_name": "yatrasathi-reviews-media"
-    }
-  ],
   "keep_vars": true,
   "vars": {
     "APP_BASE_URL": "https://yatrasathi.aceaj.workers.dev",
