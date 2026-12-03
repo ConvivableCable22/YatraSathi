@@ -64,7 +64,7 @@ test('Wrangler workerd runtime: Better Auth signup and sign-in against local D1'
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: BASE_URL
+        Origin: BASE_URL, 'X-Yatra-CSRF': '1'
       },
       body: JSON.stringify({
         name: 'Runtime Test User',
@@ -82,7 +82,7 @@ test('Wrangler workerd runtime: Better Auth signup and sign-in against local D1'
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: BASE_URL
+        Origin: BASE_URL, 'X-Yatra-CSRF': '1'
       },
       body: JSON.stringify({
         email: uniqueEmail,
@@ -100,7 +100,7 @@ test('Wrangler workerd runtime: Better Auth signup and sign-in against local D1'
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Origin: BASE_URL
+        Origin: BASE_URL, 'X-Yatra-CSRF': '1'
       },
       body: JSON.stringify({
         email: uniqueEmail,

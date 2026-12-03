@@ -33,16 +33,20 @@
 }
 
 .yb-top-tabs {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
-  background: var(--color-surface-muted);
-  padding: 5px;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.94);
+  padding: 4px;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--color-border-default);
+  border: 1px solid #e6e0d4;
+  box-shadow: 0 2px 10px rgba(16, 55, 40, 0.06);
 }
 
 .yb-top-tab {
+  position: relative;
+  z-index: 1;
   border: 0;
   background: transparent;
   color: var(--color-text-secondary);
@@ -55,41 +59,129 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: color 0.2s ease;
+}
+
+.yb-top-tab:focus-visible,
+.yb-mode-btn:focus-visible {
+  outline: 3px solid var(--color-brand-teal);
+  outline-offset: 2px;
 }
 
 .yb-top-tab.active {
-  background: var(--color-brand-ink);
-  color: var(--color-text-inverse);
+  color: #103728;
+  font-weight: 800;
+}
+
+.yb-top-tabs-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--radius-pill);
+  background: #ffffff;
+  border: 1.5px solid #0f5c43;
+  box-shadow: 0 2px 8px rgba(16, 55, 40, 0.09);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1), height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .yb-mode-switch {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding: 6px;
-  background: var(--color-surface-card);
-  border: 2px solid var(--color-brand-ink);
+  gap: 4px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e6e0d4;
   border-radius: var(--radius-pill);
-  box-shadow: var(--shadow-sticker);
+  box-shadow: 0 2px 10px rgba(16, 55, 40, 0.06);
 }
 
 .yb-mode-btn {
+  position: relative;
+  z-index: 1;
   border: 0;
   background: transparent;
-  color: var(--color-text-secondary);
-  font-family: var(--font-display);
+  color: #52635c;
+  font-family: var(--font-body);
   font-weight: 700;
-  font-size: 0.9375rem;
-  padding: 10px 20px;
+  font-size: 0.9rem;
+  padding: 9px 18px;
   border-radius: var(--radius-pill);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: color 0.2s ease;
 }
 
 .yb-mode-btn.active {
-  background: var(--color-brand-teal);
-  color: var(--color-text-inverse);
+  color: #103728;
+  font-weight: 800;
+}
+
+.yb-mode-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--radius-pill);
+  background: #ffffff;
+  border: 1.5px solid #0f5c43;
+  box-shadow: 0 2px 8px rgba(16, 55, 40, 0.09);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1), height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yb-panel-body {
+  transition: min-height 0.2s ease;
+}
+
+@keyframes ybPanelFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.yb-panel-enter {
+  animation: ybPanelFadeSlide 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (max-width: 640px) {
+  .yb-mode-switch {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 4px;
+  }
+  .yb-mode-btn {
+    flex: 1 1 auto;
+    padding: 8px 8px;
+    font-size: 0.78rem;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .yb-top-tabs {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yb-top-tab,
+  .yb-mode-btn,
+  .yb-top-tabs-indicator,
+  .yb-mode-indicator,
+  .yb-panel-body {
+    transition: none !important;
+  }
+  .yb-panel-enter {
+    animation: none !important;
+  }
 }
 
 .yb-coming-soon-card {
@@ -387,6 +479,25 @@
   color: var(--color-state-warning);
   font-size: 0.8125rem;
   font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .yb-mode-switch {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 4px;
+  }
+  .yb-mode-btn {
+    flex: 1 1 auto;
+    padding: 8px 8px;
+    font-size: 0.78rem;
+    text-align: center;
+    white-space: nowrap;
+  }
+  .yb-top-tabs {
+    width: 100%;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -47,6 +47,11 @@ export function createAuth(env, requestOrigin) {
       enabled: true,
       minPasswordLength: 8
     },
+    user: {
+      deleteUser: {
+        enabled: true
+      }
+    },
     account: {
       accountLinking: {
         enabled: true,

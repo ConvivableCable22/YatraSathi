@@ -36,7 +36,7 @@ function extractCookieHeader(resp) {
 async function signUpUser(name, email, password) {
   const resp = await fetch(`${BASE_URL}/api/auth/sign-up/email`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1' },
     body: JSON.stringify({ name, email, password })
   });
   const body = await resp.json().catch(() => ({}));
@@ -47,7 +47,7 @@ async function signUpUser(name, email, password) {
 }
 
 async function apiJson(path, { method = 'GET', cookie = '', body } = {}) {
-  const headers = { Origin: BASE_URL };
+  const headers = { Origin: BASE_URL, 'X-Yatra-CSRF': '1' };
   if (cookie) headers.Cookie = cookie;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const resp = await fetch(`${BASE_URL}${path}`, {
@@ -230,7 +230,7 @@ test('Cross-account data isolation: User B cannot read or mutate User A records'
     // 7. Account deletion requires authentication and explicit DELETE confirmation
     const unauthDel = await apiJson('/api/workspace/account', {
       method: 'DELETE',
-      body: { confirmText: 'DELETE' }
+      body: { confirmText: 'DELETE', currentPassword: 'AlphaPass2026!' }
     });
     assert.equal(unauthDel.status, 401);
 
@@ -268,7 +268,7 @@ test('Cross-account data isolation: User B cannot read or mutate User A records'
     const delA = await apiJson('/api/workspace/account', {
       method: 'DELETE',
       cookie: userA.cookie,
-      body: { confirmText: 'DELETE' }
+      body: { confirmText: 'DELETE', currentPassword: 'AlphaPass2026!' }
     });
     assert.equal(delA.status, 200);
     assert.equal(delA.data.deleted, true);

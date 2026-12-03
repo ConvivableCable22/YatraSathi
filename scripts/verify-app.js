@@ -49,11 +49,11 @@ const expectedSections = [
   'id="section-explore-india"',
   'id="section-my-trips"',
   'id="section-itinerary-builder"',
-  'id="section-maps-routes"',
   'id="section-bookings"',
   'id="section-expenses"',
   'id="section-achievements"',
-  'id="section-profile-settings"'
+  'id="section-profile-settings"',
+  'id="section-trip-reviews"'
 ];
 
 expectedSections.forEach(sec => {

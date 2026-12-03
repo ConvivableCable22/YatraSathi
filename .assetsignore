@@ -13,4 +13,7 @@ package.json
 package-lock.json
 wrangler.jsonc
 _redirects
+tools
+docs
+.agents
 *.md

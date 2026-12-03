@@ -23,6 +23,7 @@ const adminState = {
     search: '',
     role: 'all',
     status: 'all',
+    provider: 'all',
     page: 1,
     limit: 10,
     total: 0,
@@ -328,6 +329,11 @@ function renderUsersSection() {
         <option value="rejected"${u.status === 'rejected' ? ' selected' : ''}>Rejected</option>
         <option value="suspended"${u.status === 'suspended' ? ' selected' : ''}>Suspended</option>
       </select>
+      <select class="ya-select" id="ya-users-provider" aria-label="Filter by sign-in method">
+        <option value="all"${u.provider === 'all' ? ' selected' : ''}>All sign-in methods</option>
+        <option value="google"${u.provider === 'google' ? ' selected' : ''}>Google Sign-In</option>
+        <option value="email"${u.provider === 'email' ? ' selected' : ''}>Email &amp; Password</option>
+      </select>
       <button type="submit" class="btn btn-primary ya-btn-sm">Filter</button>
     </form>
     ${u.loading ? `<div class="ya-skeleton" style="height:220px;"></div>` : ''}
@@ -346,6 +352,7 @@ function renderUsersSection() {
           <thead>
             <tr>
               <th>User</th>
+              <th>Sign-In</th>
               <th>Role</th>
               <th>Status</th>
               <th>Joined</th>
@@ -358,6 +365,11 @@ function renderUsersSection() {
                 <td>
                   <div style="font-weight:700;">${esc(item.name || 'Unnamed')}</div>
                   <div style="font-size:0.78rem; color:var(--color-text-muted);">${esc(item.email)}</div>
+                </td>
+                <td>
+                  ${item.auth_provider === 'google'
+                    ? `<span class="ya-badge ya-badge--active" title="Signed in with Google">Google</span>`
+                    : `<span class="ya-badge" style="background:rgba(16,55,40,0.08); color:#364b43;">Email</span>`}
                 </td>
                 <td style="text-transform:capitalize;">${esc(item.role)}</td>
                 <td><span class="ya-badge ya-badge--${esc(item.status)}">${esc(item.status)}</span></td>
@@ -508,6 +520,7 @@ async function loadUsers() {
       search: u.search,
       role: u.role,
       status: u.status,
+      provider: u.provider,
       page: String(u.page),
       limit: String(u.limit),
     });
@@ -624,6 +637,7 @@ function bindUsersEvents(container) {
     adminState.users.search = container.querySelector('#ya-users-search')?.value.trim() || '';
     adminState.users.role = container.querySelector('#ya-users-role')?.value || 'all';
     adminState.users.status = container.querySelector('#ya-users-status')?.value || 'all';
+    adminState.users.provider = container.querySelector('#ya-users-provider')?.value || 'all';
     adminState.users.page = 1;
     loadUsers();
   });

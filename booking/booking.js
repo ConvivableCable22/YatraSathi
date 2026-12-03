@@ -1853,6 +1853,30 @@ function renderComingSoonCard(title, description, ctaLabel = 'Explore Flights', 
   `;
 }
 
+function positionSlidingIndicator(container, indicator, activeBtn, prevRectKey) {
+  if (!container || !indicator || !activeBtn) return;
+  const targetLeft = activeBtn.offsetLeft;
+  const targetTop = activeBtn.offsetTop;
+  const targetWidth = activeBtn.offsetWidth;
+  const targetHeight = activeBtn.offsetHeight;
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const prev = bookingState[prevRectKey];
+
+  if (prev && !reduced) {
+    indicator.style.transition = 'none';
+    indicator.style.width = `${prev.w}px`;
+    indicator.style.height = `${prev.h}px`;
+    indicator.style.transform = `translate3d(${prev.l}px, ${prev.t}px, 0)`;
+    // Force reflow before transitioning to new position
+    void indicator.offsetWidth;
+    indicator.style.transition = '';
+  }
+  indicator.style.width = `${targetWidth}px`;
+  indicator.style.height = `${targetHeight}px`;
+  indicator.style.transform = `translate3d(${targetLeft}px, ${targetTop}px, 0)`;
+  bookingState[prevRectKey] = { l: targetLeft, t: targetTop, w: targetWidth, h: targetHeight };
+}
+
 function render() {
   if (!bookingState.rootEl) return;
   syncBookingHash();
@@ -1861,26 +1885,31 @@ function render() {
   const droppedCount = alerts.filter(a => a.priceDropped && !a.paused).length;
   const wallet = getWallet();
 
+  const curPanelKey = `${bookingState.bookingMode}:${bookingState.bookingMode === 'experts' ? bookingState.expertsTab : bookingState.activeTab}`;
+  const panelChanged = bookingState._lastPanelKey && bookingState._lastPanelKey !== curPanelKey;
+  bookingState._lastPanelKey = curPanelKey;
+
   let subTabsHtml = '';
   let tabBody = '';
 
   if (bookingState.bookingMode === 'self') {
+    const selfItems = [
+      { id: 'flights', label: 'Flights' },
+      { id: 'hotels', label: 'Hotels' },
+      { id: 'trains', label: 'Trains' },
+      { id: 'buses', label: 'Buses' },
+      { id: 'cabs', label: 'Cabs' },
+      { id: 'my-trips', label: `My Trips <span class="yb-top-tab-badge">${bookingsCount}</span>` },
+      { id: 'alerts', label: `Price Alerts <span class="yb-top-tab-badge">${droppedCount || alerts.length}</span>` },
+      { id: 'wallet', label: `Wallet · ${formatCurrency(wallet.balanceINR)}` },
+    ];
     subTabsHtml = `
       <div class="yb-top-tabs" role="tablist" aria-label="Book Yourself sub-tabs">
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'flights' ? 'active' : ''}" data-self-tab="flights">Flights</button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'hotels' ? 'active' : ''}" data-self-tab="hotels">Hotels</button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'trains' ? 'active' : ''}" data-self-tab="trains">Trains</button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'buses' ? 'active' : ''}" data-self-tab="buses">Buses</button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'cabs' ? 'active' : ''}" data-self-tab="cabs">Cabs</button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'my-trips' ? 'active' : ''}" data-self-tab="my-trips">
-          My Trips <span class="yb-top-tab-badge">${bookingsCount}</span>
-        </button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'alerts' ? 'active' : ''}" data-self-tab="alerts">
-          Price Alerts <span class="yb-top-tab-badge">${droppedCount || alerts.length}</span>
-        </button>
-        <button type="button" class="yb-top-tab ${bookingState.activeTab === 'wallet' ? 'active' : ''}" data-self-tab="wallet">
-          Wallet · ${formatCurrency(wallet.balanceINR)}
-        </button>
+        <span class="yb-top-tabs-indicator" aria-hidden="true"></span>
+        ${selfItems.map(it => {
+          const isAct = bookingState.activeTab === it.id;
+          return `<button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" aria-controls="yb-panel-body" tabindex="${isAct ? '0' : '-1'}" class="yb-top-tab ${isAct ? 'active' : ''}" data-self-tab="${it.id}">${it.label}</button>`;
+        }).join('')}
       </div>
     `;
 
@@ -1890,12 +1919,19 @@ function render() {
     else if (bookingState.activeTab === 'wallet') tabBody = renderWalletTab();
     else tabBody = `<div id="yb-vertical-mount"><div class="yb-skeleton-card"></div></div>`;
   } else {
+    const expItems = [
+      { id: 'find', label: 'Find Experts' },
+      { id: 'requests', label: 'My Requests' },
+      { id: 'quotes', label: 'Quotes' },
+      { id: 'become', label: 'Become an Expert' },
+    ];
     subTabsHtml = `
       <div class="yb-top-tabs" role="tablist" aria-label="Local Experts sub-tabs">
-        <button type="button" class="yb-top-tab ${bookingState.expertsTab === 'find' ? 'active' : ''}" data-experts-tab="find">Find Experts</button>
-        <button type="button" class="yb-top-tab ${bookingState.expertsTab === 'requests' ? 'active' : ''}" data-experts-tab="requests">My Requests</button>
-        <button type="button" class="yb-top-tab ${bookingState.expertsTab === 'quotes' ? 'active' : ''}" data-experts-tab="quotes">Quotes</button>
-        <button type="button" class="yb-top-tab ${bookingState.expertsTab === 'become' ? 'active' : ''}" data-experts-tab="become">Become an Expert</button>
+        <span class="yb-top-tabs-indicator" aria-hidden="true"></span>
+        ${expItems.map(it => {
+          const isAct = bookingState.expertsTab === it.id;
+          return `<button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" aria-controls="yb-panel-body" tabindex="${isAct ? '0' : '-1'}" class="yb-top-tab ${isAct ? 'active' : ''}" data-experts-tab="${it.id}">${it.label}</button>`;
+        }).join('')}
       </div>
     `;
 
@@ -1904,6 +1940,8 @@ function render() {
     else if (bookingState.expertsTab === 'quotes') tabBody = `<div id="yb-experts-mount"><div class="yb-skeleton-card"></div></div>`;
     else tabBody = `<div id="yb-experts-mount"><div class="yb-skeleton-card"></div></div>`;
   }
+
+  const prevHeight = bookingState.rootEl.querySelector('#yb-panel-body')?.offsetHeight || 0;
 
   bookingState.rootEl.innerHTML = `
     <div class="yb-wrap">
@@ -1914,15 +1952,76 @@ function render() {
           <p class="yb-subtitle">Book flights yourself with transparent INR fares, or partner with verified local experts.</p>
         </div>
         <div class="yb-mode-switch" role="tablist" aria-label="Booking mode">
-          <button type="button" class="yb-mode-btn ${bookingState.bookingMode === 'self' ? 'active' : ''}" data-booking-mode="self">Book Yourself</button>
-          <button type="button" class="yb-mode-btn ${bookingState.bookingMode === 'experts' ? 'active' : ''}" data-booking-mode="experts">Book via Local Experts</button>
+          <span class="yb-mode-indicator" aria-hidden="true"></span>
+          <button type="button" role="tab" aria-selected="${bookingState.bookingMode === 'self' ? 'true' : 'false'}" aria-controls="yb-panel-body" tabindex="${bookingState.bookingMode === 'self' ? '0' : '-1'}" class="yb-mode-btn ${bookingState.bookingMode === 'self' ? 'active' : ''}" data-booking-mode="self">Book Yourself</button>
+          <button type="button" role="tab" aria-selected="${bookingState.bookingMode === 'experts' ? 'true' : 'false'}" aria-controls="yb-panel-body" tabindex="${bookingState.bookingMode === 'experts' ? '0' : '-1'}" class="yb-mode-btn ${bookingState.bookingMode === 'experts' ? 'active' : ''}" data-booking-mode="experts">Book via Local Experts</button>
         </div>
       </div>
 
       ${subTabsHtml}
-      ${tabBody}
+      <div id="yb-panel-body" class="yb-panel-body${panelChanged ? ' yb-panel-enter' : ''}" role="tabpanel" style="${panelChanged && prevHeight ? `min-height:${prevHeight}px;` : ''}">
+        ${tabBody}
+      </div>
     </div>
   `;
+
+  if (panelChanged && prevHeight) {
+    requestAnimationFrame(() => {
+      const pb = bookingState.rootEl?.querySelector('#yb-panel-body');
+      if (pb) pb.style.minHeight = '';
+    });
+  }
+
+  positionSlidingIndicator(
+    bookingState.rootEl.querySelector('.yb-mode-switch'),
+    bookingState.rootEl.querySelector('.yb-mode-indicator'),
+    bookingState.rootEl.querySelector('.yb-mode-btn.active'),
+    '_prevModeRect'
+  );
+  positionSlidingIndicator(
+    bookingState.rootEl.querySelector('.yb-top-tabs'),
+    bookingState.rootEl.querySelector('.yb-top-tabs-indicator'),
+    bookingState.rootEl.querySelector('.yb-top-tab.active'),
+    '_prevSubRect'
+  );
+
+  const repositionIndicators = () => {
+    if (!bookingState.rootEl) return;
+    bookingState._prevModeRect = null;
+    bookingState._prevSubRect = null;
+    positionSlidingIndicator(
+      bookingState.rootEl.querySelector('.yb-mode-switch'),
+      bookingState.rootEl.querySelector('.yb-mode-indicator'),
+      bookingState.rootEl.querySelector('.yb-mode-btn.active'),
+      '_prevModeRect'
+    );
+    positionSlidingIndicator(
+      bookingState.rootEl.querySelector('.yb-top-tabs'),
+      bookingState.rootEl.querySelector('.yb-top-tabs-indicator'),
+      bookingState.rootEl.querySelector('.yb-top-tab.active'),
+      '_prevSubRect'
+    );
+  };
+
+  if (typeof ResizeObserver !== 'undefined') {
+    if (bookingState._ro) bookingState._ro.disconnect();
+    bookingState._ro = new ResizeObserver(() => repositionIndicators());
+    const ms = bookingState.rootEl.querySelector('.yb-mode-switch');
+    const st = bookingState.rootEl.querySelector('.yb-top-tabs');
+    if (ms) bookingState._ro.observe(ms);
+    if (st) bookingState._ro.observe(st);
+  }
+
+  if (!bookingState._resizeBound) {
+    bookingState._resizeBound = true;
+    window.addEventListener('resize', repositionIndicators);
+  }
+
+  if (bookingState._restoreFocusSelector) {
+    const sel = bookingState._restoreFocusSelector;
+    bookingState._restoreFocusSelector = null;
+    bookingState.rootEl.querySelector(sel)?.focus();
+  }
 
   bindPageEvents();
   if (bookingState.bookingMode === 'experts') {
@@ -2025,6 +2124,34 @@ function bindPageEvents() {
       else if (scope === 'wallet') bookingState.walletTypeFilter = val;
       render();
     });
+  });
+
+  const bindTablistKeyboard = (tablistEl, tabSelector, getFocusSel) => {
+    if (!tablistEl) return;
+    tablistEl.addEventListener('keydown', e => {
+      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+      const tabs = Array.from(tablistEl.querySelectorAll(tabSelector));
+      if (!tabs.length) return;
+      e.preventDefault();
+      const cur = tabs.indexOf(document.activeElement);
+      let nextIdx = cur >= 0 ? cur : 0;
+      if (e.key === 'ArrowRight') nextIdx = (cur + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      const target = tabs[nextIdx];
+      if (target) {
+        bookingState._restoreFocusSelector = getFocusSel(target);
+        target.click();
+      }
+    });
+  };
+
+  bindTablistKeyboard(root.querySelector('.yb-mode-switch'), '[data-booking-mode]', el => `[data-booking-mode="${el.getAttribute('data-booking-mode')}"]`);
+  bindTablistKeyboard(root.querySelector('.yb-top-tabs'), '[role="tab"]', el => {
+    const s = el.getAttribute('data-self-tab');
+    const ex = el.getAttribute('data-experts-tab');
+    return s ? `[data-self-tab="${s}"]` : `[data-experts-tab="${ex}"]`;
   });
 
   root.querySelectorAll('[data-booking-mode]').forEach(btn => {

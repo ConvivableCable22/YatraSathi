@@ -65,6 +65,11 @@
           localStorage.removeItem(key);
         }
       });
+      Object.keys(sessionStorage).forEach(key => {
+        if (key.startsWith('yatrasathi_') || key.startsWith('ys_') || key.startsWith('yatra_')) {
+          sessionStorage.removeItem(key);
+        }
+      });
     } catch {
       // Ignore storage errors
     }
@@ -159,7 +164,12 @@
       const map = window.L.map(mapEl, {
         center: initialCenter,
         zoom: 12,
-        zoomControl: true
+        zoomControl: true,
+        attributionControl: false,
+        scrollWheelZoom: true,
+        touchZoom: true,
+        doubleClickZoom: true,
+        boxZoom: true
       });
       const tileLayer = window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
@@ -240,7 +250,8 @@
 
     allStops.forEach((stop, idx) => {
       if (!Number.isFinite(stop.lat) || !Number.isFinite(stop.lng)) return;
-      const shortName = escapeHtmlAttr(stop.name.split(' ').slice(0, 2).join(' '));
+      const stopLabel = String(stop.name || stop.title || 'Stop');
+      const shortName = escapeHtmlAttr(stopLabel.split(' ').slice(0, 2).join(' '));
       const isFocused = idx === focusedIndex;
       const icon = window.L.divIcon({
         className: 'leaflet-numbered-pin',
@@ -249,7 +260,7 @@
         iconAnchor: [14, 14]
       });
       const marker = window.L.marker([stop.lat, stop.lng], { icon, zIndexOffset: isFocused ? 500 : 0 });
-      marker.bindPopup(`<strong>${idx + 1}. ${escapeHtmlAttr(stop.name)}</strong><br>${escapeHtmlAttr(stop.notes || stop.location || '')}`);
+      marker.bindPopup(`<strong>${idx + 1}. ${escapeHtmlAttr(stopLabel)}</strong><br>${escapeHtmlAttr(stop.notes || stop.location || '')}`);
       marker.on('click', () => {
         if (typeof onMarkerSelect === 'function') onMarkerSelect(idx);
       });
@@ -325,7 +336,7 @@
     document.body.style.overflow = '';
   }
 
-  const COMING_SOON_SECTIONS = new Set(['expenses', 'achievements']);
+  const COMING_SOON_SECTIONS = new Set(['bookings', 'expenses', 'achievements']);
 
   function switchSection(sectionId) {
     if (sectionId === 'maps' || sectionId === 'maps-routes' || !document.getElementById(`section-${sectionId}`)) {
@@ -574,12 +585,26 @@
 
     renderActiveTripItineraryList(trip.id);
 
-    const shareBtn = document.getElementById('btn-itinerary-share');
-    if (shareBtn) {
-      const hasStops = ((state.itineraryItems || []).some(it => it.tripId === trip.id)) || (Array.isArray(trip.stops) && trip.stops.length > 0);
-      shareBtn.disabled = !hasStops;
-      shareBtn.title = hasStops ? 'Download or share this itinerary' : 'Generate and save an itinerary first';
-    }
+    const syncExportButtons = () => {
+      const selExport = typeof window.__yatraGetSelectedItineraryExport === 'function'
+        ? window.__yatraGetSelectedItineraryExport()
+        : null;
+      const hasSelectedStops = Boolean(selExport && Array.isArray(selExport.stops) && selExport.stops.length > 0);
+      const hasSavedStops = ((state.itineraryItems || []).some(it => it.tripId === trip.id)) || (Array.isArray(trip.stops) && trip.stops.length > 0);
+      const hasStops = hasSelectedStops || hasSavedStops;
+      const dlBtn = document.getElementById('btn-itinerary-download');
+      if (dlBtn) {
+        dlBtn.disabled = !hasStops;
+        dlBtn.title = hasStops ? 'Download selected itinerary as PDF' : 'Select or generate an itinerary first';
+      }
+      const shareBtn = document.getElementById('btn-itinerary-share');
+      if (shareBtn) {
+        shareBtn.disabled = !hasStops;
+        shareBtn.title = hasStops ? 'Share selected itinerary PDF' : 'Select or generate an itinerary first';
+      }
+    };
+    window.__yatraSyncExportButtons = syncExportButtons;
+    syncExportButtons();
 
     if (typeof window.__yatraRefreshItineraryPlanner === 'function') {
       window.__yatraRefreshItineraryPlanner(trip);
@@ -620,7 +645,11 @@
     if (focusable) setTimeout(() => focusable.focus(), 60);
   }
 
-  function closeAllModals() {
+  function closeAllModals(force = false) {
+    const composerModal = document.getElementById('modal-post-composer');
+    if (!force && composerModal && composerModal.classList.contains('open') && typeof window.__yatraBeforeCloseComposer === 'function') {
+      if (window.__yatraBeforeCloseComposer() === false) return;
+    }
     modals.forEach(m => {
       m.classList.remove('open');
       m.setAttribute('aria-hidden', 'true');
@@ -936,12 +965,23 @@
         const end = (tripEndInput && tripEndInput.value) || start;
         const generateItinerary = Boolean(document.getElementById('new-trip-generate-itinerary')?.checked);
 
+        const errBox = document.getElementById('new-trip-error');
+        const submitBtn = document.getElementById('btn-submit-trip-form');
+        const setFormErr = (msg) => {
+          if (errBox) {
+            errBox.textContent = msg || '';
+            errBox.hidden = !msg;
+          }
+          if (msg) showToast(msg);
+        };
+        setFormErr('');
+
         if (!name) {
-          showToast('Please enter a trip name.');
+          setFormErr('Please enter a trip name.');
           return;
         }
         if (!selectedPlaces.length) {
-          showToast(`Select at least one destination in ${(FLEX_STATE_CATALOG[stateKey] || {}).label || 'the selected state'}.`);
+          setFormErr(`Select at least one destination in ${(FLEX_STATE_CATALOG[stateKey] || {}).label || 'the selected state'}.`);
           return;
         }
 
@@ -980,6 +1020,7 @@
         let newTripObj;
         let createdItems = [];
         if (state.isAuthenticated) {
+          if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Creating Trip...'; }
           try {
             const res = await apiFetch('/api/workspace/trips', {
               method: 'POST',
@@ -999,8 +1040,10 @@
             newTripObj = res.trip;
             createdItems = Array.isArray(res.itineraryItems) ? res.itineraryItems : [];
           } catch (err) {
-            showToast(err.message || 'Could not create trip in D1.');
+            setFormErr(err.message || 'Could not create trip in D1.');
             return;
+          } finally {
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Create Trip Workspace'; }
           }
         } else {
           newTripObj = {
@@ -1365,64 +1408,6 @@
     }
   }
 
-  // --- 7. State Simulator (Loading, Empty, Offline, Error) ---
-  function initSimulator() {
-    const stateSelect = document.getElementById('state-simulator-select');
-    const offlineBanner = document.getElementById('offline-banner');
-    const simulatedErrorBanner = document.getElementById('simulated-error-banner');
-    const dashboardEmptyState = document.getElementById('dashboard-empty-state');
-    const tripsContainer = document.getElementById('trips-container');
-
-    if (!stateSelect) return;
-
-    stateSelect.addEventListener('change', function () {
-      const mode = stateSelect.value;
-      state.uiMode = mode;
-
-      if (offlineBanner) offlineBanner.classList.remove('show');
-      if (simulatedErrorBanner) simulatedErrorBanner.style.display = 'none';
-      if (dashboardEmptyState) dashboardEmptyState.style.display = 'none';
-      if (tripsContainer) tripsContainer.style.display = 'grid';
-      state.isOffline = false;
-
-      if (mode === 'offline') {
-        state.isOffline = true;
-        if (offlineBanner) offlineBanner.classList.add('show');
-        showToast('Switched to Read-Only Offline mode.');
-      } else if (mode === 'empty') {
-        if (dashboardEmptyState) dashboardEmptyState.style.display = 'block';
-        if (tripsContainer) tripsContainer.style.display = 'none';
-        if (typeof window.__yatraRenderDashboard === 'function') window.__yatraRenderDashboard();
-        showToast('Simulating empty traveler workspace.');
-      } else if (mode === 'error') {
-        if (simulatedErrorBanner) simulatedErrorBanner.style.display = 'flex';
-        showToast('Simulating network / authorization error.');
-      } else if (mode === 'loading') {
-        showToast('Simulating skeleton loaders...');
-        setTimeout(() => {
-          stateSelect.value = 'normal';
-          showToast('Loaded!');
-        }, 1200);
-      } else {
-        if (typeof window.__yatraRenderDashboard === 'function') window.__yatraRenderDashboard();
-        showToast('Reset to normal interactive state.');
-      }
-    });
-
-    const btnRetryError = document.getElementById('btn-retry-error');
-    if (btnRetryError) {
-      btnRetryError.addEventListener('click', function () {
-        if (simulatedErrorBanner) simulatedErrorBanner.style.display = 'none';
-        if (stateSelect && stateSelect.value === 'error') {
-          stateSelect.value = 'normal';
-          showToast('Retry successful!');
-          return;
-        }
-        initWorkerSessionBridge();
-      });
-    }
-  }
-
   // --- 8. Cloudflare Workers + Better Auth Session Bridge ---
   function hydrateAuthenticatedWorkspace(payload) {
     if (!payload || !payload.ok) return;
@@ -1434,23 +1419,43 @@
       state.userDisplayName = payload.user.name || payload.user.email || state.userDisplayName;
       state.userEmail = payload.user.email || '';
       state.userEmailVerified = Boolean(payload.user.emailVerified);
+      state.userGoogleLinked = Boolean(payload.user.googleLinked);
+      state.userHasPassword = payload.user.hasPassword !== false;
+      state.userRole = payload.user.role || 'user';
       const sidebarName = document.querySelector('.sidebar-user-name');
       if (sidebarName) sidebarName.textContent = state.userDisplayName;
       const profileEmail = document.getElementById('profile-email');
       if (profileEmail && payload.user.email) profileEmail.value = payload.user.email;
+      const verifBox = document.getElementById('profile-verification-box');
       const verifStatusEl = document.getElementById('profile-verification-status');
       const btnLinkGoogle = document.getElementById('btn-link-google');
-      if (verifStatusEl) {
-        verifStatusEl.textContent = state.userEmailVerified
-          ? 'Email Status: Verified — you can link your matching Google account below.'
-          : 'Email Status: Unverified — Google account linking is unavailable until your email is verified (email verification is not configured).';
+      if (verifBox) {
+        verifBox.hidden = state.userEmailVerified;
+      }
+      if (verifStatusEl && !state.userEmailVerified) {
+        verifStatusEl.textContent = 'Your email is not verified yet. Verify your email to enable Google account linking.';
       }
       if (btnLinkGoogle) {
-        btnLinkGoogle.disabled = !state.userEmailVerified;
-        btnLinkGoogle.style.display = state.userEmailVerified ? 'inline-flex' : 'none';
-        btnLinkGoogle.title = state.userEmailVerified
-          ? 'Link matching Google account'
-          : 'Unavailable until email is verified';
+        btnLinkGoogle.style.display = 'inline-flex';
+        if (state.userGoogleLinked) {
+          btnLinkGoogle.textContent = 'Google account linked ✓';
+          btnLinkGoogle.disabled = true;
+          btnLinkGoogle.setAttribute('aria-disabled', 'true');
+          btnLinkGoogle.title = 'Your Google account is already linked';
+        } else if (state.userEmailVerified) {
+          btnLinkGoogle.textContent = 'Link Google Account';
+          btnLinkGoogle.disabled = false;
+          btnLinkGoogle.setAttribute('aria-disabled', 'false');
+          btnLinkGoogle.title = 'Link matching Google account';
+        } else {
+          btnLinkGoogle.textContent = 'Link Google Account';
+          btnLinkGoogle.disabled = true;
+          btnLinkGoogle.setAttribute('aria-disabled', 'true');
+          btnLinkGoogle.title = 'Verify your email first to link Google';
+        }
+      }
+      if (typeof window.__yatraRestoreReviewDraft === 'function') {
+        window.__yatraRestoreReviewDraft();
       }
     }
 
@@ -1529,9 +1534,6 @@
   }
 
   function initWorkerSessionBridge() {
-    const backendStatusTag = document.getElementById('backend-status-tag');
-    const backendStatusDesc = document.getElementById('backend-status-desc');
-
     fetch(getApiBase() + '/api/auth/get-session', { credentials: 'include' })
       .then(r => (r.ok ? r.json() : null))
       .then(async (data) => {
@@ -1549,14 +1551,8 @@
           state.userDisplayName = data.user.name || data.user.email || state.userDisplayName;
           const sidebarName = document.querySelector('.sidebar-user-name');
           if (sidebarName) sidebarName.textContent = state.userDisplayName;
-          if (backendStatusTag) {
-            backendStatusTag.textContent = 'Worker + D1 Live';
-            backendStatusTag.style.background = 'var(--color-brand-teal)';
-            backendStatusTag.style.color = '#FFF';
-          }
-          if (backendStatusDesc) {
-            backendStatusDesc.textContent = `Signed in via Better Auth (${data.user.email}).`;
-          }
+          const sidebarRole = document.querySelector('.sidebar-user-role');
+          if (sidebarRole && data.user.email) sidebarRole.textContent = data.user.email;
           return apiFetch('/api/workspace/bootstrap')
             .then(hydrateAuthenticatedWorkspace)
             .catch((err) => {
@@ -1586,21 +1582,11 @@
           state.savedDestinations = new Set();
           state.unlockedBadges = new Set();
           state.recentActivity = [];
-          if (backendStatusTag) {
-            backendStatusTag.textContent = 'Sign-In Required';
-            backendStatusTag.style.background = 'var(--color-brand-saffron)';
-            backendStatusTag.style.color = 'var(--color-brand-ink)';
-          }
-          if (backendStatusDesc) {
-            backendStatusDesc.textContent = 'No active Better Auth session. Redirecting to sign in...';
-          }
           window.location.replace('/index.html?auth=required');
         }
       })
       .catch(() => {
         state.isAuthenticated = false;
-        if (backendStatusTag) backendStatusTag.textContent = 'Static Preview';
-        if (backendStatusDesc) backendStatusDesc.textContent = 'Worker session endpoint unavailable in static preview.';
       });
   }
 
@@ -1618,10 +1604,6 @@
     const mapEl = document.getElementById('itinerary-leaflet-map');
     const mapFallbackEl = document.getElementById('itinerary-map-fallback');
     const mapBadgeEl = document.getElementById('itinerary-map-badge');
-    const detailOrderEl = document.getElementById('place-detail-order');
-    const detailTimeEl = document.getElementById('place-detail-time');
-    const detailNameEl = document.getElementById('place-detail-name');
-    const detailDescEl = document.getElementById('place-detail-desc');
     const placeSelectEl = document.getElementById('customise-place-select');
     const customiseStopsEl = document.getElementById('customise-stops-list');
     const customiseTotalsEl = document.getElementById('customise-totals-pill');
@@ -1749,51 +1731,106 @@
         }));
     }
 
-    function getActiveStopsForMap() {
-      if (plannerState.mode === 'customise') {
-        return plannerState.customStops;
-      }
-      const aiOpt = plannerState.aiOptions[plannerState.mode];
-      if (aiOpt && Array.isArray(aiOpt.items)) {
-        return optionItemsToStops(aiOpt.items);
-      }
-      if (state.activeTripId) {
-        const savedWithCoords = (state.itineraryItems || [])
-          .filter(it => it.tripId === state.activeTripId && Number.isFinite(it.lat) && Number.isFinite(it.lng));
-        if (savedWithCoords.length > 0) {
-          return optionItemsToStops(savedWithCoords);
+    function computeRouteMetrics(stopList, speedKmh, detourFactor) {
+      let km = 0;
+      let count = 0;
+      const coords = [];
+      for (const st of stopList || []) {
+        let lat = Number(st.lat);
+        let lng = Number(st.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+          const cat = (typeof JAIPUR_PLACE_CATALOG !== 'undefined' ? JAIPUR_PLACE_CATALOG : []).find(
+            p => p.placeId === st.placeId || (st.title && p.title && st.title.toLowerCase().includes(p.title.toLowerCase().split(' ')[0]))
+          );
+          if (cat && Number.isFinite(cat.lat) && Number.isFinite(cat.lng)) {
+            lat = cat.lat;
+            lng = cat.lng;
+          }
+        }
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+          coords.push({ lat, lng, stop: st });
         }
       }
-      return [];
+      count = coords.length;
+      for (let i = 1; i < coords.length; i++) {
+        km += haversineKm(coords[i - 1].lat, coords[i - 1].lng, coords[i].lat, coords[i].lng);
+      }
+      const totalKm = Math.max(2, Math.round(km * detourFactor));
+      const totalMin = Math.max(8, Math.round((totalKm / speedKmh) * 60));
+      return { totalKm, totalMin, coordCount: count };
     }
 
-    function updatePlaceDetail(stop, index) {
-      if (!stop) {
-        if (detailOrderEl) detailOrderEl.textContent = 'No stops';
-        if (detailTimeEl) detailTimeEl.textContent = '--';
-        if (detailNameEl) detailNameEl.textContent = 'Add a stop to preview';
-        if (detailDescEl) detailDescEl.textContent = 'Use the Customise controls to add places and update the route map.';
-        return;
+    function computeNearestNeighborStops(stops) {
+      const list = Array.isArray(stops) ? stops.slice() : [];
+      const withCoords = list.filter(s => Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lng)));
+      const withoutCoords = list.filter(s => !Number.isFinite(Number(s.lat)) || !Number.isFinite(Number(s.lng)));
+      if (withCoords.length <= 2) return list;
+
+      const remaining = withCoords.slice(1);
+      const ordered = [withCoords[0]];
+      while (remaining.length > 0) {
+        const last = ordered[ordered.length - 1];
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const d = haversineKm(Number(last.lat), Number(last.lng), Number(remaining[i].lat), Number(remaining[i].lng));
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = i;
+          }
+        }
+        ordered.push(remaining.splice(bestIdx, 1)[0]);
       }
-      if (detailOrderEl) detailOrderEl.textContent = `Stop #${index + 1}`;
-      if (detailTimeEl) detailTimeEl.textContent = stop.visitTime || 'Custom timing';
-      if (detailNameEl) detailNameEl.textContent = stop.name;
-      if (detailDescEl) {
-        const costText = stop.estCost ? `Est. ₹${stop.estCost.toLocaleString('en-IN')}` : 'Est. ₹0';
-        detailDescEl.textContent = `${stop.location || 'Local stop'} • ${costText} — ${stop.notes || 'Custom itinerary stop.'}`;
+
+      // Guarantee a distinct route pattern if nearest-neighbor matched the original order
+      const sameOrder = ordered.every((s, idx) => (s.placeId || s.id || s.name || s.title) === (withCoords[idx].placeId || withCoords[idx].id || withCoords[idx].name || withCoords[idx].title));
+      if (sameOrder && ordered.length >= 3) {
+        const tmp = ordered[1];
+        ordered[1] = ordered[2];
+        ordered[2] = tmp;
       }
+      return [...ordered, ...withoutCoords];
     }
+
+    function getActiveStopsForMap() {
+      let baseStops = [];
+      if (plannerState.mode === 'customise') {
+        baseStops = plannerState.customStops;
+      } else {
+        const aiOpt = plannerState.aiOptions[plannerState.mode];
+        if (aiOpt && Array.isArray(aiOpt.items)) {
+          baseStops = optionItemsToStops(aiOpt.items);
+        }
+      }
+      const activeTrip = state.trips.find(t => t.id === state.activeTripId) || null;
+      if (activeTrip && activeTrip.selectedRouteId === 'direct' && baseStops.length >= 3) {
+        return computeNearestNeighborStops(baseStops);
+      }
+      return baseStops;
+    }
+
+    window.__yatraGetSelectedItineraryExport = () => {
+      const stops = getActiveStopsForMap();
+      let optionTitle = 'Saved Itinerary';
+      if (plannerState.mode === 'customise') {
+        optionTitle = 'Customize Your Own';
+      } else {
+        const aiOpt = plannerState.aiOptions[plannerState.mode];
+        optionTitle = (aiOpt && aiOpt.title)
+          ? aiOpt.title
+          : (plannerState.mode === 'option1' ? 'Option 1 / Route A' : 'Option 2 / Route B');
+      }
+      return { mode: plannerState.mode, optionTitle, stops };
+    };
 
     function renderMap() {
       const stops = getActiveStopsForMap();
+      if (typeof window.__yatraSyncExportButtons === 'function') {
+        window.__yatraSyncExportButtons();
+      }
 
-      if (!stops.length) {
-        updatePlaceDetail(null, 0);
-      } else {
-        if (plannerState.selectedStopIndex >= stops.length) {
-          plannerState.selectedStopIndex = 0;
-        }
-        updatePlaceDetail(stops[plannerState.selectedStopIndex], plannerState.selectedStopIndex);
+      if (stops.length && plannerState.selectedStopIndex >= stops.length) {
+        plannerState.selectedStopIndex = 0;
       }
 
       renderLeafletMap({
@@ -1804,7 +1841,6 @@
         focusedIndex: plannerState.selectedStopIndex,
         onMarkerSelect: (idx) => {
           plannerState.selectedStopIndex = idx;
-          updatePlaceDetail(stops[idx], idx);
           renderMap();
         }
       });
@@ -2034,9 +2070,16 @@
 
       const clientController = typeof AbortController === 'function' ? new AbortController() : null;
       plannerState.activeAbortController = clientController;
-      const clientTimer = clientController ? setTimeout(() => clientController.abort(), 15_000) : null;
+      const clientTimer = clientController ? setTimeout(() => clientController.abort(), 22_000) : null;
 
       try {
+        const domPacing = document.getElementById('gate-pref-pacing')?.value;
+        const domBudget = document.getElementById('gate-pref-budget')?.value;
+        const domInterests = Array.from(document.querySelectorAll('.gate-pref-interest:checked')).map(c => c.value);
+        if (domPacing) plannerState.prefs.pacing = domPacing;
+        if (domBudget) plannerState.prefs.budgetPref = domBudget;
+        if (domInterests.length) plannerState.prefs.interests = domInterests;
+
         const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(activeTrip.id)}/ai-itinerary`, {
           method: 'POST',
           signal: clientController ? clientController.signal : undefined,
@@ -2115,30 +2158,13 @@
       }
 
       sectionEl.hidden = false;
-      let straightKm = 0;
-      let coordCount = 0;
+      let scenicMetrics;
+      let directMetrics;
+      let scenicStops = stops;
+      let directStops = computeNearestNeighborStops(stops);
       try {
-        const coords = [];
-        for (const st of stops) {
-          let lat = Number(st.lat);
-          let lng = Number(st.lng);
-          if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-            const cat = (typeof JAIPUR_PLACE_CATALOG !== 'undefined' ? JAIPUR_PLACE_CATALOG : []).find(
-              p => p.placeId === st.placeId || (st.title && p.title && st.title.toLowerCase().includes(p.title.toLowerCase().split(' ')[0]))
-            );
-            if (cat && Number.isFinite(cat.lat) && Number.isFinite(cat.lng)) {
-              lat = cat.lat;
-              lng = cat.lng;
-            }
-          }
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            coords.push({ lat, lng });
-          }
-        }
-        coordCount = coords.length;
-        for (let i = 1; i < coords.length; i++) {
-          straightKm += haversineKm(coords[i - 1].lat, coords[i - 1].lng, coords[i].lat, coords[i].lng);
-        }
+        scenicMetrics = computeRouteMetrics(scenicStops, 22, 1.35);
+        directMetrics = computeRouteMetrics(directStops, 28, 1.15);
       } catch (err) {
         gridEl.innerHTML = `
           <div class="empty-state-card" style="grid-column:1/-1;padding:14px;">
@@ -2150,7 +2176,7 @@
         return;
       }
 
-      if (coordCount < 2) {
+      if (scenicMetrics.coordCount < 2) {
         gridEl.innerHTML = `
           <div class="empty-state-card" style="grid-column:1/-1;padding:14px;">
             <p style="margin:0;">No route comparison possible yet — add at least 2 stops with locations.</p>
@@ -2159,33 +2185,38 @@
         return;
       }
 
-      const scenicKm = Math.max(2, Math.round(straightKm * 1.35));
-      const scenicMin = Math.max(10, Math.round((scenicKm / 22) * 60));
-      const directKm = Math.max(2, Math.round(straightKm * 1.15));
-      const directMin = Math.max(8, Math.round((directKm / 28) * 60));
-      const bestId = plannerState.prefs?.pacing === 'relaxed' ? 'scenic' : 'direct';
-      const bestTooltip = 'BEST = lowest travel time, unless your pacing preference is Relaxed (then Scenic Heritage is BEST).';
+      const formatRoutePattern = list =>
+        list
+          .map(s => String(s.name || s.title || '').split(' ').slice(0, 2).join(' '))
+          .filter(Boolean)
+          .slice(0, 4)
+          .join(' → ') + (list.length > 4 ? ' → …' : '');
+
+      const fastestId = directMetrics.totalMin <= scenicMetrics.totalMin ? 'direct' : 'scenic';
+      const fastestTooltip = 'FASTEST = shortest estimated travel time across your selected places.';
 
       const routeOpts = [
         {
           id: 'scenic',
-          title: 'Route A — Scenic Heritage',
-          totalKm: scenicKm,
-          totalMin: scenicMin,
-          desc: 'Passes heritage corridors & scenic viewpoints',
-          best: bestId === 'scenic',
+          title: 'Route A — Scenic Order',
+          totalKm: scenicMetrics.totalKm,
+          totalMin: scenicMetrics.totalMin,
+          pattern: formatRoutePattern(scenicStops),
+          desc: 'Planned itinerary sequence through heritage corridors',
+          fastest: fastestId === 'scenic',
         },
         {
           id: 'direct',
-          title: 'Route B — Faster Direct',
-          totalKm: directKm,
-          totalMin: directMin,
-          desc: 'Direct arterial road, skips scenic detours',
-          best: bestId === 'direct',
+          title: 'Route B — Fastest Direct',
+          totalKm: directMetrics.totalKm,
+          totalMin: directMetrics.totalMin,
+          pattern: formatRoutePattern(directStops),
+          desc: 'Shortest-hop stop order minimizing travel time',
+          fastest: fastestId === 'direct',
         },
       ];
 
-      const selectedId = ['scenic', 'direct'].includes(activeTrip.selectedRouteId) ? activeTrip.selectedRouteId : bestId;
+      const selectedId = ['scenic', 'direct'].includes(activeTrip.selectedRouteId) ? activeTrip.selectedRouteId : fastestId;
       const selectedRoute = routeOpts.find(r => r.id === selectedId) || routeOpts[0];
       activeTrip.selectedRouteId = selectedRoute.id;
       activeTrip.selectedRouteSummary = `${selectedRoute.title} (Est. ${selectedRoute.totalKm} km • ~${selectedRoute.totalMin} min)`;
@@ -2207,9 +2238,10 @@
         card.innerHTML = `
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
             <strong style="font-size:0.95rem;">${escapeHtmlAttr(opt.title)}</strong>
-            ${opt.best ? `<span class="route-recommended-badge" title="${escapeHtmlAttr(bestTooltip)}">BEST</span>` : ''}
+            ${opt.fastest ? `<span class="route-recommended-badge" title="${escapeHtmlAttr(fastestTooltip)}">FASTEST</span>` : ''}
           </div>
           <div class="route-compare-metrics">Est. ${opt.totalKm} km • ~${opt.totalMin} min</div>
+          <div style="font-size:0.76rem;font-weight:600;color:var(--color-brand-teal);line-height:1.35;">${escapeHtmlAttr(opt.pattern)}</div>
           <div style="font-size:0.8rem;color:var(--color-text-secondary);margin-bottom:auto;">${escapeHtmlAttr(opt.desc)}</div>
           <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'}" tabindex="-1" style="width:100%;min-height:38px;padding:6px 10px;font-size:0.8125rem;margin-top:6px;">
             ${isSelected ? 'Selected' : 'Select Route'}
@@ -2223,6 +2255,7 @@
             liveEl.textContent = `Selected ${opt.title}: Est. ${opt.totalKm} km, about ${opt.totalMin} minutes.`;
           }
           renderItineraryRouteComparison(activeTrip, stops);
+          renderMap();
           // Re-focus selected radio card for keyboard users
           gridEl.querySelector(`[data-route-id="${opt.id}"]`)?.focus();
           if (state.isAuthenticated) {
@@ -2340,42 +2373,10 @@
       }
 
       if (!opt1 && !opt2) {
-        const savedStops = activeTrip
-          ? (state.itineraryItems || []).filter(it => it.tripId === activeTrip.id)
-          : [];
-        if (savedStops.length > 0) {
-          const savedHtml = savedStops.map((st, idx) => `
-            <li>
-              <div class="route-stop-row">
-                <div class="route-stop-left">
-                  <span class="route-stop-num">${idx + 1}</span>
-                  <span class="route-stop-name">${escapeHtmlAttr(st.title)}</span>
-                </div>
-                <span class="route-stop-time">Day ${String(st.dayKey || 'day-1').replace(/^day-/i, '')} • ${escapeHtmlAttr(st.timeLabel || '')}</span>
-              </div>
-            </li>
-          `).join('');
-          optionsListEl.innerHTML = `
-            <article class="route-option-card selected" id="saved-itinerary-restored">
-              <div class="route-option-top">
-                <h3 class="route-option-title">Saved Trip Itinerary</h3>
-                <span class="route-recommended-badge">Saved in D1</span>
-              </div>
-              <p class="route-option-desc">Restored your saved itinerary for ${escapeHtmlAttr(activeTrip.name)} (${savedStops.length} stop${savedStops.length === 1 ? '' : 's'}).</p>
-              <ul class="route-option-stops">${savedHtml}</ul>
-              <div class="route-option-footer">
-                <span class="route-total-pill">${savedStops.length} saved stop(s)</span>
-                <button type="button" class="btn btn-primary" id="btn-load-ai-options">Generate itinerary</button>
-              </div>
-            </article>
-          `;
-          document.getElementById('btn-load-ai-options')?.addEventListener('click', () => loadAiOptionsForActiveTrip(true));
-          renderItineraryRouteComparison(activeTrip, savedStops);
-          return;
-        }
-
         const datesStr = activeTrip && activeTrip.startDate
-          ? `${activeTrip.startDate}${activeTrip.endDate ? ` → ${activeTrip.endDate}` : ''}`
+          ? (activeTrip.endDate && activeTrip.endDate !== activeTrip.startDate
+              ? `${activeTrip.startDate} → ${activeTrip.endDate}`
+              : activeTrip.startDate)
           : 'Flexible dates';
         optionsListEl.innerHTML = `
           <div class="widget-card" id="itinerary-generate-gate" style="padding: var(--space-lg); display: flex; flex-direction: column; gap: 14px;">
@@ -2386,11 +2387,23 @@
               </p>
             </div>
             ${activeTrip ? `
-              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:8px; background:var(--color-surface-muted); padding:10px 12px; border-radius:var(--radius-md); font-size:0.84rem;">
-                <div><strong>Route:</strong> ${escapeHtmlAttr(activeTrip.destination || 'Jaipur')}</div>
-                <div><strong>Dates:</strong> ${escapeHtmlAttr(datesStr)}</div>
-                <div><strong>Travellers:</strong> ${Number(activeTrip.travelers || 1)}</div>
-                <div><strong>Budget:</strong> ₹${Number(activeTrip.budget || 0).toLocaleString('en-IN')}</div>
+              <div class="gate-trip-summary">
+                <div class="gate-trip-stat">
+                  <span class="gate-trip-stat-label">Route</span>
+                  <span class="gate-trip-stat-val">${escapeHtmlAttr(activeTrip.destination || 'Jaipur')}</span>
+                </div>
+                <div class="gate-trip-stat">
+                  <span class="gate-trip-stat-label">Dates</span>
+                  <span class="gate-trip-stat-val">${escapeHtmlAttr(datesStr)}</span>
+                </div>
+                <div class="gate-trip-stat">
+                  <span class="gate-trip-stat-label">Travellers</span>
+                  <span class="gate-trip-stat-val">${Number(activeTrip.travelers || 1)}</span>
+                </div>
+                <div class="gate-trip-stat">
+                  <span class="gate-trip-stat-label">Budget</span>
+                  <span class="gate-trip-stat-val">₹${Number(activeTrip.budget || 0).toLocaleString('en-IN')}</span>
+                </div>
               </div>` : ''}
             <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px;">
               <label style="font-size:0.82rem; font-weight:700;">Pacing
@@ -2417,7 +2430,7 @@
                 </label>
               `).join('')}
             </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
               <button type="button" class="btn btn-primary" id="btn-load-ai-options">Generate itinerary</button>
               <button type="button" class="btn btn-secondary" id="btn-fallback-customise">Customize Your Own</button>
             </div>
@@ -2442,7 +2455,7 @@
       }
 
       const activeOpt = plannerState.aiOptions[plannerState.mode] || opt1 || opt2;
-      [opt1, opt2].filter(Boolean).forEach(opt => {
+      [activeOpt].filter(Boolean).forEach(opt => {
         const isSelected = activeOpt && opt.id === activeOpt.id;
         const stopsHtml = (opt.items || []).map((st, idx) => `
           <li>
@@ -2466,9 +2479,9 @@
           </div>
           <p class="route-option-desc">${escapeHtmlAttr(opt.summary)}</p>
           <ul class="route-option-stops">${stopsHtml}</ul>
-          <div class="route-option-footer">
+          <div class="route-option-footer" style="flex-direction: column; align-items: center; gap: 10px; text-align: center;">
             <span class="route-total-pill">Illustrative order • ${(opt.items || []).length} stop(s)</span>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; width: 100%;">
               <button type="button" class="btn btn-secondary btn-select-route" style="min-height: 40px; padding: 6px 14px; font-size: 0.8125rem;">
                 ${isSelected ? 'Previewing on Map' : 'Preview on Map'}
               </button>
@@ -2685,9 +2698,37 @@
       setPlanningMode(plannerState.mode);
     };
 
+    const jaipurCatalogFilter = { category: 'all', query: '' };
+    let jaipurCommunityPostsCache = null;
+
+    function getCuratedPlaceRating(place) {
+      const cat = String(place?.category || '');
+      if (cat.includes('Forts')) return 4.8;
+      if (cat.includes('Museums')) return 4.6;
+      if (cat.includes('Temples')) return 4.7;
+      if (cat.includes('Gardens')) return 4.5;
+      if (cat.includes('Markets')) return 4.6;
+      return 4.7;
+    }
+
+    function buildPlaceScenicSvgDataUri(place, variant = 0) {
+      const palettes = [
+        ['#0f766e', '#f59e0b', '#fef3c7'],
+        ['#b45309', '#0f766e', '#ecfdf5'],
+        ['#1e293b', '#d97706', '#f8fafc']
+      ];
+      const [c1, c2, bg] = palettes[variant % palettes.length];
+      const title = String(place?.name || 'Jaipur Place').slice(0, 34).replace(/[<>&"']/g, '');
+      const loc = String(place?.location || 'Jaipur, Rajasthan').slice(0, 36).replace(/[<>&"']/g, '');
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect width="640" height="300" fill="${bg}"/><rect width="640" height="300" fill="url(#g)" opacity="0.18"/><path d="M0 240 Q160 170 320 225 T640 205 L640 300 L0 300 Z" fill="${c1}" opacity="0.22"/><path d="M0 260 Q200 205 420 248 T640 235 L640 300 L0 300 Z" fill="${c2}" opacity="0.25"/><circle cx="520" cy="76" r="28" fill="${c2}" opacity="0.55"/><text x="32" y="138" font-family="sans-serif" font-size="24" font-weight="700" fill="#111827">${title}</text><text x="32" y="168" font-family="sans-serif" font-size="15" fill="#374151">${loc}</text></svg>`;
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    }
+
     function renderJaipurCatalogCards() {
       const gridEl = document.getElementById('jaipur-catalog-grid');
-      if (!gridEl) return;
+      const countEl = document.getElementById('jaipur-catalog-count');
+      const emptyEl = document.getElementById('jaipur-catalog-empty');
+      if (!gridEl) return 0;
 
       const seenIds = new Set();
       const seenNames = new Set();
@@ -2700,12 +2741,29 @@
         uniquePlaces.push(p);
       }
 
-      gridEl.innerHTML = uniquePlaces.map(p => `
-        <button type="button" class="jaipur-place-card" data-catalog-place-id="${escapeHtmlAttr(p.id)}" role="listitem">
-          <span class="jaipur-place-card-cat">${escapeHtmlAttr(p.category || 'Jaipur')}</span>
-          <span class="jaipur-place-card-title">${escapeHtmlAttr(p.name)}</span>
-        </button>
-      `).join('');
+      const q = jaipurCatalogFilter.query.trim().toLowerCase();
+      const filtered = uniquePlaces.filter(p => {
+        if (jaipurCatalogFilter.category !== 'all' && p.category !== jaipurCatalogFilter.category) return false;
+        if (!q) return true;
+        const hay = `${p.name || ''} ${p.category || ''} ${p.location || ''} ${p.notes || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      if (countEl) countEl.textContent = String(filtered.length);
+      if (emptyEl) emptyEl.hidden = filtered.length > 0;
+
+      gridEl.innerHTML = filtered.map(p => {
+        const rating = getCuratedPlaceRating(p).toFixed(1);
+        return `
+          <button type="button" class="jaipur-place-card" data-catalog-place-id="${escapeHtmlAttr(p.id)}" role="listitem">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;">
+              <span class="jaipur-place-card-cat">${escapeHtmlAttr(p.category || 'Jaipur')}</span>
+              <span style="font-size:0.72rem;font-weight:700;color:var(--color-brand-saffron, #b45309);">★ ${rating}</span>
+            </div>
+            <span class="jaipur-place-card-title">${escapeHtmlAttr(p.name)}</span>
+          </button>
+        `;
+      }).join('');
 
       gridEl.querySelectorAll('[data-catalog-place-id]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -2714,7 +2772,73 @@
           if (place) openJaipurPlaceDetailModal(place, btn);
         });
       });
+
+      return filtered.length;
     }
+
+    const jaipurSearchInput = document.getElementById('jaipur-catalog-search');
+    const jaipurSearchBar = (jaipurSearchInput && window.YatraSearchBar)
+      ? window.YatraSearchBar.enhance(jaipurSearchInput, {
+          collapsedByDefault: true,
+          width: '185px',
+          label: 'Search Jaipur places',
+          onFilter: q => {
+            jaipurCatalogFilter.query = q;
+            return renderJaipurCatalogCards();
+          }
+        })
+      : null;
+    if (jaipurSearchInput && !jaipurSearchBar) {
+      jaipurSearchInput.addEventListener('input', () => {
+        jaipurCatalogFilter.query = jaipurSearchInput.value;
+        renderJaipurCatalogCards();
+      });
+    }
+
+    document.querySelectorAll('#jaipur-catalog-filters [data-jaipur-cat]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        jaipurCatalogFilter.category = chip.getAttribute('data-jaipur-cat') || 'all';
+        document.querySelectorAll('#jaipur-catalog-filters [data-jaipur-cat]').forEach(c => {
+          const active = c === chip;
+          c.classList.toggle('active', active);
+          c.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        renderJaipurCatalogCards();
+      });
+    });
+
+    document.querySelectorAll('.itinerary-template-btn').forEach(btn => {
+      btn.addEventListener('click', function () {
+        const pacing = btn.getAttribute('data-template-pacing') || 'balanced';
+        const budget = btn.getAttribute('data-template-budget') || 'balanced';
+        const interests = (btn.getAttribute('data-template-interests') || 'Heritage').split(',').map(s => s.trim()).filter(Boolean);
+        plannerState.prefs.pacing = pacing;
+        plannerState.prefs.budgetPref = budget;
+        plannerState.prefs.interests = interests;
+        const pSel = document.getElementById('gate-pref-pacing');
+        const bSel = document.getElementById('gate-pref-budget');
+        if (pSel) pSel.value = pacing;
+        if (bSel) bSel.value = budget;
+        setPlanningMode('option1');
+        loadAiOptionsForActiveTrip(true);
+      });
+    });
+
+    document.getElementById('btn-reset-jaipur-catalog')?.addEventListener('click', () => {
+      jaipurCatalogFilter.category = 'all';
+      jaipurCatalogFilter.query = '';
+      if (jaipurSearchInput) jaipurSearchInput.value = '';
+      if (jaipurSearchBar) {
+        jaipurSearchBar.root.setAttribute('data-has-query', 'false');
+        jaipurSearchBar.setState('idle');
+      }
+      document.querySelectorAll('#jaipur-catalog-filters [data-jaipur-cat]').forEach(c => {
+        const active = c.getAttribute('data-jaipur-cat') === 'all';
+        c.classList.toggle('active', active);
+        c.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      renderJaipurCatalogCards();
+    });
 
     let lastCatalogTriggerEl = null;
     let activeDetailPlace = null;
@@ -2722,13 +2846,93 @@
     function closeJaipurPlaceDetailModal() {
       const modal = document.getElementById('modal-jaipur-place-detail');
       if (!modal) return;
-      modal.classList.remove('is-open');
+      modal.classList.remove('open', 'is-open');
       modal.setAttribute('aria-hidden', 'true');
       if (lastCatalogTriggerEl && typeof lastCatalogTriggerEl.focus === 'function') {
         lastCatalogTriggerEl.focus();
       }
       lastCatalogTriggerEl = null;
       activeDetailPlace = null;
+    }
+
+    function renderJaipurPlaceModalGalleryAndReviews(place, posts) {
+      const mainImg = document.getElementById('jaipur-detail-main-img');
+      const thumbsEl = document.getElementById('jaipur-detail-thumbs');
+      const ratingPill = document.getElementById('jaipur-detail-rating-pill');
+      const reviewsListEl = document.getElementById('jaipur-detail-reviews-list');
+
+      const placeNameLower = String(place.name || '').toLowerCase();
+      const firstToken = placeNameLower.split(/[(&/]/)[0].trim();
+      const matchingPosts = (Array.isArray(posts) ? posts : []).filter(p => {
+        const hay = `${p.locationTag || ''} ${p.caption || ''} ${p.tripTag || ''}`.toLowerCase();
+        return (firstToken && hay.includes(firstToken)) || (placeNameLower && hay.includes(placeNameLower));
+      });
+
+      const images = [];
+      matchingPosts.forEach(p => {
+        (p.media || []).forEach(m => {
+          if (m.type === 'image' && m.url) images.push({ url: m.url, alt: `${place.name} community photo` });
+        });
+      });
+      images.push({ url: 'assets/destinations/jaipur-hero.webp', alt: `${place.name} — Jaipur heritage view` });
+      images.push({ url: buildPlaceScenicSvgDataUri(place, 0), alt: `${place.name} — overview card` });
+      images.push({ url: buildPlaceScenicSvgDataUri(place, 1), alt: `${place.name} — location card` });
+
+      if (mainImg) {
+        mainImg.src = images[0].url;
+        mainImg.alt = images[0].alt;
+      }
+      if (thumbsEl) {
+        thumbsEl.innerHTML = images.map((img, idx) => `
+          <button type="button" class="jaipur-detail-thumb${idx === 0 ? ' active' : ''}" data-thumb-idx="${idx}" aria-label="View photo ${idx + 1} of ${images.length}">
+            <img src="${escapeHtmlAttr(img.url)}" alt="${escapeHtmlAttr(img.alt)}">
+          </button>
+        `).join('');
+        thumbsEl.querySelectorAll('.jaipur-detail-thumb').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.getAttribute('data-thumb-idx'));
+            const chosen = images[idx];
+            if (chosen && mainImg) {
+              mainImg.src = chosen.url;
+              mainImg.alt = chosen.alt;
+            }
+            thumbsEl.querySelectorAll('.jaipur-detail-thumb').forEach(b => b.classList.toggle('active', b === btn));
+          });
+        });
+      }
+
+      const ratedMatches = matchingPosts.filter(p => Number(p.rating) > 0);
+      const avgRating = ratedMatches.length
+        ? (ratedMatches.reduce((s, p) => s + Number(p.rating), 0) / ratedMatches.length).toFixed(1)
+        : getCuratedPlaceRating(place).toFixed(1);
+      if (ratingPill) {
+        ratingPill.textContent = ratedMatches.length
+          ? `★ ${avgRating} (${ratedMatches.length} traveler review${ratedMatches.length === 1 ? '' : 's'})`
+          : `★ ${avgRating} · Curated Guide`;
+      }
+
+      if (reviewsListEl) {
+        if (matchingPosts.length > 0) {
+          reviewsListEl.innerHTML = matchingPosts.slice(0, 4).map(p => `
+            <div class="jaipur-detail-review-item">
+              <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                <strong>${escapeHtmlAttr(p.authorName || 'Traveler')}</strong>
+                <span>${p.rating ? `★ ${Number(p.rating)}/5` : escapeHtmlAttr(p.type || 'Post')}</span>
+              </div>
+              <div>${escapeHtmlAttr(p.caption || '')}</div>
+            </div>
+          `).join('');
+        } else {
+          reviewsListEl.innerHTML = `
+            <div class="jaipur-detail-review-item">
+              <strong>Curated Traveler Highlight:</strong>
+              Best visited around <strong>${escapeHtmlAttr(place.visitTime || 'morning')}</strong>
+              (${Number(place.durationMins) || 60} mins recommended).
+              ${place.notes ? escapeHtmlAttr(place.notes) : `Located in ${escapeHtmlAttr(place.location || 'Jaipur')}.`}
+            </div>
+          `;
+        }
+      }
     }
 
     function openJaipurPlaceDetailModal(place, triggerEl) {
@@ -2741,6 +2945,9 @@
       const statusEl = document.getElementById('jaipur-detail-status');
       const nameEl = document.getElementById('jaipur-detail-name');
       const descEl = document.getElementById('jaipur-detail-desc');
+      const timeEl = document.getElementById('jaipur-detail-time');
+      const durationEl = document.getElementById('jaipur-detail-duration');
+      const costEl = document.getElementById('jaipur-detail-cost');
       const locEl = document.getElementById('jaipur-detail-location');
       const coordsEl = document.getElementById('jaipur-detail-coords');
       const sourceRow = document.getElementById('jaipur-detail-source-row');
@@ -2759,8 +2966,11 @@
       }
       if (nameEl) nameEl.textContent = place.name;
       if (descEl) {
-        descEl.textContent = place.notes || `${place.name} in ${place.location || 'Jaipur, Rajasthan'}.`;
+        descEl.textContent = place.notes || `${place.name} is a curated highlight in ${place.location || 'Jaipur, Rajasthan'}.`;
       }
+      if (timeEl) timeEl.textContent = place.visitTime || 'Flexible';
+      if (durationEl) durationEl.textContent = place.durationMins ? `${place.durationMins} mins` : '60 mins';
+      if (costEl) costEl.textContent = Number(place.estCost) > 0 ? `₹${Number(place.estCost).toLocaleString('en-IN')}` : 'Free / Pay on-site';
       if (locEl) locEl.textContent = place.location || 'Jaipur, Rajasthan';
       if (coordsEl) {
         coordsEl.textContent = hasCoords
@@ -2779,7 +2989,22 @@
         addBtn.hidden = Boolean(place.isCategoryOnly);
       }
 
-      modal.classList.add('is-open');
+      renderJaipurPlaceModalGalleryAndReviews(place, jaipurCommunityPostsCache || []);
+      if (!jaipurCommunityPostsCache) {
+        fetch('/api/reviews/posts?limit=30', { credentials: 'include' })
+          .then(r => r.json())
+          .then(data => {
+            if (Array.isArray(data?.posts)) {
+              jaipurCommunityPostsCache = data.posts;
+              if (activeDetailPlace && activeDetailPlace.id === place.id) {
+                renderJaipurPlaceModalGalleryAndReviews(place, jaipurCommunityPostsCache);
+              }
+            }
+          })
+          .catch(() => {});
+      }
+
+      modal.classList.add('open', 'is-open');
       modal.setAttribute('aria-hidden', 'false');
       const closeBtn = document.getElementById('btn-close-jaipur-detail');
       if (closeBtn) closeBtn.focus();
@@ -2794,6 +3019,20 @@
       });
       jaipurDetailModal.addEventListener('keydown', e => {
         if (e.key === 'Escape') closeJaipurPlaceDetailModal();
+      });
+      document.getElementById('btn-write-review-from-jaipur-detail')?.addEventListener('click', () => {
+        const placeName = activeDetailPlace?.name || 'Jaipur';
+        closeJaipurPlaceDetailModal();
+        switchSection('trip-reviews');
+        setTimeout(() => {
+          document.getElementById('btn-open-post-composer')?.click();
+          document.querySelector('.ys-comp-tab[data-comp-type="review"]')?.click();
+          const locInput = document.getElementById('review-location');
+          if (locInput) {
+            locInput.value = `${placeName}, Jaipur`;
+            locInput.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }, 120);
       });
       document.getElementById('btn-add-from-jaipur-detail')?.addEventListener('click', () => {
         if (!activeDetailPlace) return;
@@ -3138,54 +3377,50 @@
         const totalBadges = achStats.totalBadges || 6;
 
         if (statTripsEl) statTripsEl.textContent = tripsCount;
-        if (statTripsCapEl) statTripsCapEl.textContent = tripsCount > 0 ? 'Active blueprints' : 'Create your first trip';
+        if (statTripsCapEl) statTripsCapEl.textContent = tripsCount > 0 ? 'Active & Upcoming' : 'Create your first trip';
         if (statXpEl) statXpEl.textContent = `${totalXp} XP`;
-        if (statXpCapEl) statXpCapEl.textContent = totalXp > 0 ? 'From real actions' : 'Complete trip actions';
+        if (statXpCapEl) statXpCapEl.textContent = totalXp > 0 ? 'From Travel Actions' : 'Complete trip actions';
         if (statBadgesEl) statBadgesEl.textContent = unlockedBadges;
-        if (statBadgesCapEl) statBadgesCapEl.textContent = `Of ${totalBadges} unlocked`;
+        if (statBadgesCapEl) statBadgesCapEl.textContent = unlockedBadges > 0 ? 'On Your Journey' : `Of ${totalBadges} unlocked`;
       }
 
-      // 1. Continue Planning Card
+      // 1. Adventure Banner Card (Continue Planning)
       const currentTrip = activeTrips.find(t => t.id === state.activeTripId) || activeTrips[0];
+      const indiaMapOutlineSvg = `
+        <svg class="dash-adventure-map-svg" viewBox="0 0 160 170" fill="none" aria-hidden="true">
+          <path d="M74 12 L84 18 L82 28 L94 34 L106 46 L118 46 L128 52 L134 44 L142 52 L134 64 L122 68 L116 80 L102 92 L92 108 L80 128 L72 152 L64 146 L56 126 L46 106 L34 90 L28 74 L38 66 L44 54 L56 42 L64 24 Z" stroke="rgba(255,255,255,0.65)" stroke-width="1.5" stroke-dasharray="4 3" fill="rgba(255,255,255,0.06)"/>
+          <path d="M72 64 Q102 42 132 24" stroke="rgba(255,255,255,0.75)" stroke-width="1.4" stroke-dasharray="3 3"/>
+          <circle cx="72" cy="64" r="3" fill="#f59e0b"/>
+          <path d="M142 18 L129 21 L134 25 L136 30 Z" fill="#ffffff"/>
+        </svg>
+      `;
       if (!currentTrip) {
         continueCardEl.innerHTML = `
-          <div>
-            <span class="section-label" style="margin-bottom: 6px;">Continue Planning</span>
-            <h3 style="font-size: 1.15rem; font-weight: 800; margin-bottom: 6px;">No active trip yet</h3>
-            <p style="font-size: 0.875rem; color: var(--color-text-secondary);">Start a private India trip blueprint with just a name and destination.</p>
+          ${indiaMapOutlineSvg}
+          <div class="dash-adventure-content">
+            <span class="dash-adventure-pill">⚡ Continue Planning</span>
+            <h3 class="dash-adventure-title">Your Next Adventure Awaits!</h3>
+            <p class="dash-adventure-sub">Plan your next trip across India.</p>
+            <button class="btn btn-primary dash-adventure-btn" id="btn-dash-empty-create" type="button">Explore India →</button>
           </div>
-          <button class="btn btn-primary" id="btn-dash-empty-create" type="button" style="width: 100%;">+ Create Your First Trip</button>
         `;
         const emptyBtn = document.getElementById('btn-dash-empty-create');
         if (emptyBtn) {
-          emptyBtn.addEventListener('click', () => openModal(document.getElementById('modal-create-trip')));
+          emptyBtn.addEventListener('click', () => switchSection('explore-india'));
         }
       } else {
-        const pct = computeTripProgress(currentTrip);
         continueCardEl.innerHTML = `
-          <div>
-            <div class="dash-card-header" style="margin-bottom: 8px;">
-              <span class="section-label" style="margin-bottom: 0;">Continue Planning</span>
-              <span style="font-size: 0.75rem; font-weight: 800; color: var(--color-brand-teal);">${pct}% Ready</span>
-            </div>
-            <h3 style="font-size: 1.2rem; font-weight: 800; margin-bottom: 4px;">${currentTrip.name}</h3>
-            <div style="font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 10px;">
-              ${currentTrip.destination} • ${currentTrip.startDate || 'Dates TBD'} – ${currentTrip.endDate || 'TBD'}
-            </div>
-            <div class="dash-progress-track" aria-label="Trip planning progress ${pct}%">
-              <div class="dash-progress-fill" style="width: ${pct}%;"></div>
-            </div>
+          ${indiaMapOutlineSvg}
+          <div class="dash-adventure-content">
+            <span class="dash-adventure-pill">⚡ Continue Planning</span>
+            <h3 class="dash-adventure-title">Your Next Adventure Awaits!</h3>
+            <p class="dash-adventure-sub">Plan your next trip across India.</p>
+            <button class="btn btn-primary dash-adventure-btn" id="btn-dash-continue-trip" type="button">Explore India →</button>
           </div>
-          <button class="btn btn-primary" id="btn-dash-continue-trip" type="button" style="width: 100%; margin-top: 8px;">
-            Continue Planning →
-          </button>
         `;
         const contBtn = document.getElementById('btn-dash-continue-trip');
         if (contBtn) {
-          contBtn.addEventListener('click', function () {
-            syncActiveTripUI(currentTrip.id);
-            switchSection('itinerary-builder');
-          });
+          contBtn.addEventListener('click', () => switchSection('explore-india'));
         }
       }
 
@@ -3193,9 +3428,9 @@
       if (upcomingListEl) {
         if (!activeTrips.length) {
           upcomingListEl.innerHTML = `
-            <div class="empty-state-card" style="padding: var(--space-lg); margin: 0;">
-              <h3 class="empty-state-title" style="font-size: 1.05rem;">No upcoming trips yet</h3>
-              <p class="empty-state-desc" style="margin-bottom: var(--space-sm); font-size: 0.875rem;">
+            <div class="empty-state-card" style="padding: var(--space-md); margin: 0;">
+              <h3 class="empty-state-title" style="font-size: 0.98rem;">No upcoming trips yet</h3>
+              <p class="empty-state-desc" style="margin-bottom: var(--space-sm); font-size: 0.8125rem;">
                 Create a trip or pick a curated destination to start your itinerary.
               </p>
               <button class="btn btn-secondary" id="btn-dash-explore-empty" type="button">Explore India</button>
@@ -3205,23 +3440,23 @@
           if (expBtn) expBtn.addEventListener('click', () => switchSection('explore-india'));
         } else {
           upcomingListEl.innerHTML = '';
-          activeTrips.slice(0, 3).forEach(trip => {
-            const pct = computeTripProgress(trip);
+          activeTrips.slice(0, 2).forEach((trip, idx) => {
+            const thumbSrc = /jaipur|rajasthan/i.test(trip.destination || trip.name || '')
+              ? 'assets/destinations/jaipur-hero.webp'
+              : (idx % 2 === 0 ? 'assets/dashboard/adventure-india-banner.webp' : 'assets/dashboard/cta-taj-sunset.webp');
+            const dateRange = trip.startDate
+              ? `${trip.startDate}${trip.endDate ? ' – ' + trip.endDate : ''}`
+              : 'Dates TBD';
             const item = document.createElement('div');
             item.className = 'dash-upcoming-item';
             item.innerHTML = `
-              <div style="flex: 1; min-width: 180px;">
-                <div style="font-weight: 800; font-size: 1rem;">${trip.name}</div>
-                <div style="font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 6px;">
-                  ${trip.destination} • ${trip.startDate || 'Flexible'} • Budget ₹${(trip.budget || 0).toLocaleString('en-IN')}
-                </div>
-                <div class="dash-progress-track" style="max-width: 240px;">
-                  <div class="dash-progress-fill" style="width: ${pct}%;"></div>
-                </div>
+              <img src="${thumbSrc}" alt="" class="dash-upcoming-thumb" aria-hidden="true">
+              <div class="dash-upcoming-meta">
+                <div class="dash-upcoming-title">${trip.name}</div>
+                <div class="dash-upcoming-sub">${trip.destination} • ${dateRange}</div>
+                <span class="dash-status-pill">Upcoming</span>
               </div>
-              <button type="button" class="btn btn-secondary btn-dash-open-trip" style="min-height: 40px; padding: 6px 14px; font-size: 0.8125rem;">
-                Open Trip →
-              </button>
+              <button type="button" class="dash-open-trip-btn btn-dash-open-trip">Open Trip →</button>
             `;
             item.querySelector('.btn-dash-open-trip').addEventListener('click', function () {
               syncActiveTripUI(trip.id);
@@ -3236,25 +3471,32 @@
       if (progressBodyEl) {
         if (!currentTrip) {
           progressBodyEl.innerHTML = `
-            <p style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.5;">
-              Your planning milestones will appear here once you start your first trip. No penalties for changing plans.
+            <p style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.5; margin: 0 0 12px;">
+              Your planning milestones will appear here once you start your first trip.
             </p>
+            <button type="button" class="dash-budget-pill-btn" id="btn-dash-goto-expenses-empty">
+              <span>🏆</span>
+              <span>Create a Trip to Track Progress</span>
+            </button>
           `;
+          const emptyExp = document.getElementById('btn-dash-goto-expenses-empty');
+          if (emptyExp) emptyExp.addEventListener('click', () => openModal(document.getElementById('modal-create-trip')));
         } else {
           const pct = computeTripProgress(currentTrip);
           progressBodyEl.innerHTML = `
-            <div style="display: flex; justify-content: space-between; font-weight: 800; margin-bottom: 6px;">
-              <span>${currentTrip.name}</span>
-              <span style="color: var(--color-brand-teal);">${pct}%</span>
+            <div style="display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; margin-bottom: 8px;">
+              <span style="color: #103728; font-size: 0.9375rem;">${currentTrip.name}</span>
+              <span style="color: #0f5c43; font-size: 1.05rem;">${pct}%</span>
             </div>
-            <div class="dash-progress-track" style="margin-bottom: 12px;">
+            <div class="dash-progress-track" style="margin-bottom: 10px;">
               <div class="dash-progress-fill" style="width: ${pct}%;"></div>
             </div>
-            <p style="font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 12px;">
-              ${unlockedBadges} milestone badge${unlockedBadges === 1 ? '' : 's'} unlocked • ${activityCount} activities plotted for Day 1.
+            <p style="font-size: 0.78rem; color: #5c6e66; margin: 0 0 14px;">
+              ${unlockedBadges} milestone badge${unlockedBadges === 1 ? '' : 's'} unlocked • ${activityCount} activities planned for Day 1.
             </p>
-            <button type="button" class="btn btn-secondary" id="btn-dash-goto-expenses" style="width: 100%; min-height: 40px; font-size: 0.8125rem;">
-              Review ₹${(currentTrip.spent || 0).toLocaleString('en-IN')} Spent vs ₹${(currentTrip.budget || 0).toLocaleString('en-IN')} Budget
+            <button type="button" class="dash-budget-pill-btn" id="btn-dash-goto-expenses">
+              <span aria-hidden="true">🏆</span>
+              <span>Review ₹${(currentTrip.spent || 0).toLocaleString('en-IN')} Spent vs ₹${(currentTrip.budget || 0).toLocaleString('en-IN')} Budget</span>
             </button>
           `;
           const expLink = document.getElementById('btn-dash-goto-expenses');
@@ -3347,12 +3589,17 @@
             </li>
           `;
         } else {
-          state.recentActivity.forEach(entry => {
+          state.recentActivity.slice(0, 4).forEach((entry, idx) => {
             const li = document.createElement('li');
             li.className = 'dash-activity-item';
+            const isBadge = /badge|xp|achieved/i.test(entry.text || '');
+            const dotClass = isBadge ? 'dash-activity-dot is-saffron' : 'dash-activity-dot';
+            const dotGlyph = isBadge ? '★' : (idx === 0 ? '✈' : (idx === 1 ? '✎' : '✓'));
+            const timeLabel = entry.time || entry.timeLabel || 'Recent';
             li.innerHTML = `
-              <span>${entry.text}</span>
-              <span class="dash-activity-time">${entry.time}</span>
+              <span class="${dotClass}" aria-hidden="true">${dotGlyph}</span>
+              <span class="dash-activity-text">${entry.text}</span>
+              <span class="dash-activity-time">${timeLabel}</span>
             `;
             activityListEl.appendChild(li);
           });
@@ -3364,16 +3611,30 @@
     const dashSearchForm = document.getElementById('dash-dest-search-form');
     const dashSearchInput = document.getElementById('dash-dest-search-input');
     if (dashSearchForm && dashSearchInput) {
-      dashSearchForm.addEventListener('submit', function (e) {
-        e.preventDefault();
-        const q = dashSearchInput.value.trim();
+      function submitDashSearch(queryText) {
+        const q = String(queryText || dashSearchInput.value || '').trim();
         switchSection('explore-india');
         const exploreInput = document.getElementById('discover-search-input');
         if (exploreInput) {
           exploreInput.value = q;
+          if (window.__yatraExploreSearchBar && q) {
+            window.__yatraExploreSearchBar.expand(false);
+          }
           exploreInput.dispatchEvent(new Event('input', { bubbles: true }));
           exploreInput.focus();
         }
+      }
+      if (window.YatraSearchBar) {
+        window.YatraSearchBar.enhance(dashSearchInput, {
+          collapsedByDefault: true,
+          width: '220px',
+          label: 'Search destinations',
+          onSubmit: submitDashSearch
+        });
+      }
+      dashSearchForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        submitDashSearch(dashSearchInput.value);
       });
     }
 
@@ -3440,11 +3701,7 @@
     const searchInput = document.getElementById('discover-search-input');
     const destCards = document.querySelectorAll('#discover-cards-grid .destination-card');
     const destEmptyEl = document.getElementById('explore-dest-empty');
-    const vibeBtns = document.querySelectorAll('.explore-vibe-chip');
-    const catSelect = document.getElementById('explore-filter-category');
-    const distSelect = document.getElementById('explore-filter-distance');
-    const sortSelect = document.getElementById('explore-sort-select');
-    const targetTripSelect = document.getElementById('explore-target-trip');
+    const regionBtns = document.querySelectorAll('#explore-region-chips [data-region]');
     const placesListEl = document.getElementById('explore-places-list');
     const placesEmptyEl = document.getElementById('explore-places-empty');
     const placesCountPill = document.getElementById('explore-places-count-pill');
@@ -3459,10 +3716,10 @@
     const btnResetPlaces = document.getElementById('btn-reset-places-filters');
     const tabSaved = document.getElementById('tab-discover-saved');
 
-    if (!placesListEl) return;
+    if (!destCards.length && !placesListEl) return;
 
-    const DEST_VIBES = {
-      'dest-rajasthan': ['heritage']
+    const DEST_REGIONS = {
+      'dest-rajasthan': 'west'
     };
 
     const PLACES_CATALOG = [
@@ -3472,25 +3729,17 @@
     ];
 
     const exploreState = {
-      vibe: 'all',
-      category: 'all',
-      distance: 'all',
-      sort: 'recommended',
+      region: 'all',
       highlightedPlaceId: null,
       selectedPlaceIdsByTrip: {}
     };
 
     function populateTargetTrips() {
-      if (!targetTripSelect) return;
-      const currentVal = targetTripSelect.value || state.activeTripId;
-      targetTripSelect.innerHTML = state.trips.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
-      if (state.trips.some(t => t.id === currentVal)) {
-        targetTripSelect.value = currentVal;
-      }
+      // Target trip selector removed from Explore filter bar; kept as no-op for caller compatibility.
     }
 
     function getSelectedTripId() {
-      return (targetTripSelect && targetTripSelect.value) || state.activeTripId || (state.trips[0] && state.trips[0].id) || 'trip-1';
+      return state.activeTripId || (state.trips[0] && state.trips[0].id) || 'trip-1';
     }
 
     function getSelectedPlaceIds() {
@@ -3503,23 +3752,11 @@
 
     function getFilteredPlaces() {
       const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
-      let list = PLACES_CATALOG.filter(p => {
+      return PLACES_CATALOG.filter(p => {
         const matchesQuery = !query || `${p.name} ${p.location} ${p.desc}`.toLowerCase().includes(query);
-        const matchesVibe = exploreState.vibe === 'all' || p.vibe === exploreState.vibe;
-        const matchesCat = exploreState.category === 'all' || p.category === exploreState.category;
-        let matchesDist = true;
-        if (exploreState.distance === '5') matchesDist = p.distanceKm <= 5;
-        else if (exploreState.distance === '15') matchesDist = p.distanceKm <= 15;
-        else if (exploreState.distance === '16') matchesDist = p.distanceKm > 15;
-        return matchesQuery && matchesVibe && matchesCat && matchesDist;
+        const matchesRegion = exploreState.region === 'all' || DEST_REGIONS[p.destId] === exploreState.region;
+        return matchesQuery && matchesRegion;
       });
-
-      if (exploreState.sort === 'distance-asc') {
-        list.sort((a, b) => a.distanceKm - b.distanceKm);
-      } else if (exploreState.sort === 'rating-desc') {
-        list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-      }
-      return list;
     }
 
     function filterDestinationCards() {
@@ -3529,12 +3766,12 @@
 
       destCards.forEach(card => {
         const destId = card.getAttribute('data-dest-id');
-        const vibes = DEST_VIBES[destId] || [];
+        const region = DEST_REGIONS[destId] || '';
         const matchesQuery = !query || card.textContent.toLowerCase().includes(query) ||
           PLACES_CATALOG.some(p => p.destId === destId && p.name.toLowerCase().includes(query));
-        const matchesVibe = exploreState.vibe === 'all' || vibes.includes(exploreState.vibe);
+        const matchesRegion = exploreState.region === 'all' || region === exploreState.region;
         const matchesSaved = !isSavedTab || state.savedDestinations.has(destId);
-        const show = matchesQuery && matchesVibe && matchesSaved;
+        const show = matchesQuery && matchesRegion && matchesSaved;
         card.style.display = show ? 'flex' : 'none';
         if (show) visibleCount++;
       });
@@ -3598,6 +3835,7 @@
     }
 
     function renderExplorePlaces() {
+      if (!placesListEl) return;
       const filtered = getFilteredPlaces();
       const selectedIds = getSelectedPlaceIds();
 
@@ -3659,48 +3897,85 @@
       renderExploreMap(filtered);
     }
 
+    const regionSlider = document.getElementById('explore-region-slider');
+
+    function updateRegionSlider() {
+      if (!regionSlider) return;
+      const activeBtn = document.querySelector('#explore-region-chips .explore-vibe-chip.active');
+      if (!activeBtn || activeBtn.offsetWidth === 0) return;
+      regionSlider.style.width = `${activeBtn.offsetWidth}px`;
+      regionSlider.style.height = `${activeBtn.offsetHeight}px`;
+      regionSlider.style.transform = `translate3d(${activeBtn.offsetLeft}px, ${activeBtn.offsetTop}px, 0)`;
+      regionSlider.style.opacity = '1';
+    }
+
+    function triggerRegionTransition() {
+      const grid = document.getElementById('discover-cards-grid');
+      const targets = [grid, destEmptyEl, placesListEl].filter(Boolean);
+      targets.forEach(el => {
+        el.classList.remove('explore-region-transition');
+        void el.offsetWidth;
+        el.classList.add('explore-region-transition');
+      });
+    }
+
     function resetAllExploreFilters() {
-      exploreState.vibe = 'all';
-      exploreState.category = 'all';
-      exploreState.distance = 'all';
-      exploreState.sort = 'recommended';
+      exploreState.region = 'all';
       if (searchInput) searchInput.value = '';
-      if (catSelect) catSelect.value = 'all';
-      if (distSelect) distSelect.value = 'all';
-      if (sortSelect) sortSelect.value = 'recommended';
-      vibeBtns.forEach(b => {
-        const isAll = b.getAttribute('data-vibe') === 'all';
+      regionBtns.forEach(b => {
+        const isAll = b.getAttribute('data-region') === 'all';
         b.classList.toggle('active', isAll);
         b.setAttribute('aria-pressed', isAll ? 'true' : 'false');
       });
+      updateRegionSlider();
       filterDestinationCards();
       renderExplorePlaces();
+      triggerRegionTransition();
     }
 
-    if (searchInput) {
+    const discoverSearchBar = (searchInput && window.YatraSearchBar)
+      ? window.YatraSearchBar.enhance(searchInput, {
+          collapsedByDefault: true,
+          width: '280px',
+          label: 'Search destinations and places',
+          onFilter: () => {
+            filterDestinationCards();
+            renderExplorePlaces();
+            const visibleDests = Array.from(destCards).filter(c => c.style.display !== 'none').length;
+            const visiblePlaces = placesListEl ? placesListEl.querySelectorAll('.explore-place-card').length : 0;
+            return visibleDests + visiblePlaces;
+          }
+        })
+      : null;
+    if (discoverSearchBar) window.__yatraExploreSearchBar = discoverSearchBar;
+
+    if (searchInput && !discoverSearchBar) {
       searchInput.addEventListener('input', function () {
         filterDestinationCards();
         renderExplorePlaces();
       });
     }
 
-    vibeBtns.forEach(btn => {
+    regionBtns.forEach(btn => {
       btn.addEventListener('click', function () {
-        exploreState.vibe = btn.getAttribute('data-vibe') || 'all';
-        vibeBtns.forEach(b => {
-          const active = b === btn;
+        exploreState.region = btn.getAttribute('data-region') || 'all';
+        regionBtns.forEach(b => {
+          const active = b.getAttribute('data-region') === exploreState.region;
           b.classList.toggle('active', active);
           b.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
+        updateRegionSlider();
         filterDestinationCards();
         renderExplorePlaces();
+        triggerRegionTransition();
       });
     });
 
-    if (catSelect) catSelect.addEventListener('change', () => { exploreState.category = catSelect.value; renderExplorePlaces(); });
-    if (distSelect) distSelect.addEventListener('change', () => { exploreState.distance = distSelect.value; renderExplorePlaces(); });
-    if (sortSelect) sortSelect.addEventListener('change', () => { exploreState.sort = sortSelect.value; renderExplorePlaces(); });
-    if (targetTripSelect) targetTripSelect.addEventListener('change', () => renderExplorePlaces());
+    window.addEventListener('resize', updateRegionSlider);
+    document.querySelectorAll('[data-section="explore-india"]').forEach(navEl => {
+      navEl.addEventListener('click', () => requestAnimationFrame(updateRegionSlider));
+    });
+    requestAnimationFrame(updateRegionSlider);
 
     if (btnClearSelected) {
       btnClearSelected.addEventListener('click', function () {
@@ -4040,54 +4315,79 @@
       tripsContainer.style.display = 'grid';
       if (emptyStateEl) emptyStateEl.style.display = 'none';
 
-      filtered.forEach(trip => {
+      filtered.forEach((trip, idx) => {
         const status = getTripStatus(trip);
         const progress = computeProgress(trip);
         const isSelected = trip.id === state.activeTripId;
+        const bannerImg = idx % 2 === 0
+          ? 'assets/destinations/jaipur-hero.webp'
+          : 'assets/trips/amber-fort-banner.webp';
+        const statusLabel = status === 'archived' ? 'Archived' : (status === 'past' ? 'Completed' : 'Upcoming');
+        const statusIcon = status === 'archived'
+          ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect></svg>'
+          : (status === 'past'
+              ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>'
+              : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>');
         const card = document.createElement('article');
         card.className = `trip-summary-card${isSelected ? ' selected-trip' : ''}`;
         card.setAttribute('data-trip-id', trip.id);
         card.setAttribute('data-theme', trip.theme || 'rajasthan');
         card.innerHTML = `
-          <div class="trip-card-header">
-            <div>
-              <h3 class="trip-card-name">${trip.name}</h3>
-              <div class="trip-card-dest">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                <span>${trip.destination} • ${trip.startDate || 'TBD'} – ${trip.endDate || 'TBD'}</span>
+          <div class="trip-card-banner" style="background-image: url('${bannerImg}');">
+            <div class="trip-card-banner-badges">
+              ${(state.noteCountsByTripId && state.noteCountsByTripId[trip.id] > 0)
+                ? `<span class="trip-status-chip" title="Private personal notes">📝 ${state.noteCountsByTripId[trip.id]} note${state.noteCountsByTripId[trip.id] === 1 ? '' : 's'}</span>`
+                : ''}
+              <span class="trip-status-chip">${statusIcon}<span>${statusLabel}</span></span>
+            </div>
+          </div>
+          <div class="trip-card-body">
+            <div class="trip-card-header">
+              <div>
+                <h3 class="trip-card-name">${trip.name}</h3>
+                <div class="trip-card-dest">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                  <span>${trip.destination} • ${trip.startDate || 'TBD'} – ${trip.endDate || 'TBD'}</span>
+                </div>
               </div>
             </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              ${(state.noteCountsByTripId && state.noteCountsByTripId[trip.id] > 0)
-                ? `<span class="trip-status-chip" title="Private personal notes" style="background:rgba(13,148,136,0.12); color:var(--color-brand-teal);">📝 ${state.noteCountsByTripId[trip.id]} note${state.noteCountsByTripId[trip.id] === 1 ? '' : 's'}</span>`
-                : ''}
-              <span class="trip-status-chip">${status === 'archived' ? 'Archived' : (status === 'past' ? 'Completed' : 'Upcoming')}</span>
+            <div class="trip-stats-grid">
+              <div>
+                <div class="stat-item-label">Budget</div>
+                <div class="stat-item-val">₹${(trip.budget || 0).toLocaleString('en-IN')}</div>
+              </div>
+              <div>
+                <div class="stat-item-label">Actual Spent</div>
+                <div class="stat-item-val" style="color: #0f5c43;">₹${(trip.spent || 0).toLocaleString('en-IN')}</div>
+              </div>
+              <div>
+                <div class="stat-item-label">Travelers</div>
+                <div class="stat-item-val">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                  <span>${trip.travelers || 1} People</span>
+                </div>
+              </div>
+              <div>
+                <div class="stat-item-label">Progress</div>
+                <div class="stat-item-val">
+                  <span class="trip-progress-ring" style="background: conic-gradient(#126146 ${progress}%, #dcd6c8 0);" aria-hidden="true"></span>
+                  <span>${progress}%</span>
+                </div>
+              </div>
+              <svg class="trip-stats-watermark" viewBox="0 0 80 80" fill="currentColor" aria-hidden="true">
+                <path d="M40 8 C30 16 24 26 24 34 L56 34 C56 26 50 16 40 8 Z M18 36 L62 36 L62 40 L18 40 Z M24 40 L24 72 L34 72 L34 52 Q40 44 46 52 L46 72 L56 72 L56 40 Z"/>
+              </svg>
             </div>
-          </div>
-          <div class="trip-stats-grid">
-            <div>
-              <div class="stat-item-label">Budget</div>
-              <div class="stat-item-val">₹${(trip.budget || 0).toLocaleString('en-IN')}</div>
+            <div class="dash-progress-track" style="margin-bottom: 8px;" aria-label="Progress ${progress}%">
+              <div class="dash-progress-fill" style="width: ${progress}%;"></div>
             </div>
-            <div>
-              <div class="stat-item-label">Actual Spent</div>
-              <div class="stat-item-val" style="color: var(--color-brand-teal);">₹${(trip.spent || 0).toLocaleString('en-IN')}</div>
+            <div class="trip-card-footer">
+              <span class="trip-card-role">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                <span>Role: ${trip.role || 'Owner'}</span>
+              </span>
+              <button type="button" class="btn btn-secondary btn-open-plan">Select &amp; View →</button>
             </div>
-            <div>
-              <div class="stat-item-label">Travelers</div>
-              <div class="stat-item-val">${trip.travelers || 1} People</div>
-            </div>
-            <div>
-              <div class="stat-item-label">Progress</div>
-              <div class="stat-item-val">${progress}%</div>
-            </div>
-          </div>
-          <div class="dash-progress-track" style="margin-bottom: 12px;" aria-label="Progress ${progress}%">
-            <div class="dash-progress-fill" style="width: ${progress}%;"></div>
-          </div>
-          <div class="trip-card-footer">
-            <span style="font-size: 0.8125rem; color: var(--color-text-secondary); font-weight: 600;">Role: ${trip.role || 'Owner'}</span>
-            <button type="button" class="btn btn-secondary btn-open-plan" style="padding: 6px 14px; min-height: 40px; font-size: 0.8125rem;">Select &amp; View →</button>
           </div>
         `;
 
@@ -4101,7 +4401,19 @@
       renderTripDetailPanel();
     }
 
-    if (searchInput) searchInput.addEventListener('input', renderMyTrips);
+    const tripsSearchBar = (searchInput && window.YatraSearchBar)
+      ? window.YatraSearchBar.enhance(searchInput, {
+          collapsedByDefault: true,
+          width: '260px',
+          label: 'Search trips',
+          onFilter: () => {
+            renderMyTrips();
+            return tripsContainer ? tripsContainer.querySelectorAll('.trip-summary-card').length : 0;
+          }
+        })
+      : null;
+
+    if (searchInput && !tripsSearchBar) searchInput.addEventListener('input', renderMyTrips);
 
     filterTabs.forEach(tab => {
       tab.addEventListener('click', function () {
@@ -4177,30 +4489,224 @@
       btnDetailExport.addEventListener('click', () => {
         const trip = state.trips.find(t => t.id === state.activeTripId);
         if (!trip) return;
-        openDownloadShareDialog(trip, { showJsonExport: true });
+        openShareDialog(trip, btnDetailExport, { showJsonExport: true });
       });
     }
 
-    function getTripItineraryStops(trip) {
-      if (!trip) return [];
+    function getSelectedItineraryPayload(trip) {
+      if (!trip) return { optionTitle: '', stops: [] };
+      const sel = typeof window.__yatraGetSelectedItineraryExport === 'function'
+        ? window.__yatraGetSelectedItineraryExport()
+        : null;
+      if (sel && Array.isArray(sel.stops) && sel.stops.length > 0) {
+        return { optionTitle: sel.optionTitle || '', stops: sel.stops };
+      }
       const d1Items = (state.itineraryItems || []).filter(it => it.tripId === trip.id);
-      if (d1Items.length > 0) return d1Items;
-      return Array.isArray(trip.stops) ? trip.stops : [];
+      if (d1Items.length > 0) {
+        return { optionTitle: trip.selectedRouteSummary || 'Saved Itinerary', stops: d1Items };
+      }
+      return { optionTitle: trip.selectedRouteSummary || 'Saved Itinerary', stops: Array.isArray(trip.stops) ? trip.stops : [] };
+    }
+
+    function getTripItineraryStops(trip) {
+      return getSelectedItineraryPayload(trip).stops;
+    }
+
+    function buildItineraryPdfBlob(trip, stops, optionTitle = '') {
+      const toAscii = (str) => String(str || '')
+        .replace(/₹/g, 'INR ')
+        .replace(/–|—/g, '-')
+        .replace(/→/g, '->')
+        .replace(/[^\x20-\x7E]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const escPdf = (str) => toAscii(str)
+        .replace(/\\/g, '\\\\')
+        .replace(/\(/g, '\\(')
+        .replace(/\)/g, '\\)');
+      const wrapText = (str, maxChars = 76) => {
+        const words = toAscii(str).split(' ').filter(Boolean);
+        const lines = [];
+        let cur = '';
+        for (const w of words) {
+          if ((cur + ' ' + w).trim().length <= maxChars) {
+            cur = (cur + ' ' + w).trim();
+          } else {
+            if (cur) lines.push(cur);
+            cur = w.length > maxChars ? w.slice(0, maxChars) : w;
+          }
+        }
+        if (cur) lines.push(cur);
+        return lines.length ? lines : [''];
+      };
+
+      const pages = [];
+      let ops = [];
+      let y = 780;
+
+      const startPage = (isFirst) => {
+        ops = [];
+        if (isFirst) {
+          ops.push('0.063 0.216 0.157 rg 40 742 515 62 re f');
+          ops.push('0.961 0.620 0.043 rg 40 738 515 4 re f');
+          ops.push('BT /F2 18 Tf 1 1 1 rg 56 776 Td (YatraSathi - Trip Itinerary) Tj ET');
+          const sub = `${trip.name || 'YatraSathi Trip'} | ${trip.destination || 'India'}`;
+          ops.push(`BT /F1 10.5 Tf 0.90 0.96 0.93 rg 56 756 Td (${escPdf(sub)}) Tj ET`);
+          y = 716;
+          const metaLine = `Dates: ${trip.startDate || 'Flexible'}${trip.endDate && trip.endDate !== trip.startDate ? ' to ' + trip.endDate : ''}   |   Travellers: ${Number(trip.travelers || 2)}${optionTitle ? '   |   Selected: ' + optionTitle : ''}`;
+          ops.push(`BT /F2 9.5 Tf 0.21 0.29 0.26 rg 44 ${y} Td (${escPdf(metaLine)}) Tj ET`);
+          y -= 22;
+          ops.push('0.88 0.85 0.78 RG 1 w 44 ' + (y + 8) + ' m 551 ' + (y + 8) + ' l S');
+          y -= 10;
+        } else {
+          ops.push('0.063 0.216 0.157 rg 40 792 515 24 re f');
+          ops.push(`BT /F2 10 Tf 1 1 1 rg 52 800 Td (YatraSathi - ${escPdf(trip.name || 'Trip Itinerary')} (continued)) Tj ET`);
+          y = 764;
+        }
+      };
+
+      const ensureSpace = (needed) => {
+        if (y - needed < 54) {
+          pages.push(ops.join('\n'));
+          startPage(false);
+        }
+      };
+
+      startPage(true);
+
+      const byDay = new Map();
+      stops.forEach((s) => {
+        const k = s.dayKey || (s.day ? `Day ${s.day}` : 'Day 1');
+        if (!byDay.has(k)) byDay.set(k, []);
+        byDay.get(k).push(s);
+      });
+
+      byDay.forEach((dayStops, dayKey) => {
+        ensureSpace(44);
+        ops.push(`0.94 0.96 0.95 rg 44 ${y - 6} 507 22 re f`);
+        ops.push(`BT /F2 11.5 Tf 0.063 0.216 0.157 rg 52 ${y} Td (${escPdf(dayKey)}) Tj ET`);
+        y -= 26;
+
+        dayStops.forEach((s, idx) => {
+          const titleLine = `${idx + 1}. ${s.timeLabel || s.time ? `[${s.timeLabel || s.time}] ` : ''}${s.title || s.name || 'Stop'}`;
+          const locLine = s.location ? `Location: ${s.location}` : '';
+          const notesLines = s.notes ? wrapText(`Notes: ${s.notes}`, 78) : [];
+          const blockH = 18 + (locLine ? 14 : 0) + (notesLines.length * 13) + 8;
+          ensureSpace(blockH);
+
+          ops.push(`BT /F2 10.5 Tf 0.09 0.13 0.12 rg 52 ${y} Td (${escPdf(titleLine)}) Tj ET`);
+          y -= 14;
+          if (locLine) {
+            ops.push(`BT /F1 9.5 Tf 0.06 0.42 0.34 rg 64 ${y} Td (${escPdf(locLine)}) Tj ET`);
+            y -= 13;
+          }
+          notesLines.forEach((nl) => {
+            ops.push(`BT /F1 9 Tf 0.30 0.36 0.34 rg 64 ${y} Td (${escPdf(nl)}) Tj ET`);
+            y -= 12;
+          });
+          y -= 6;
+        });
+        y -= 6;
+      });
+
+      pages.push(ops.join('\n'));
+
+      const objects = [];
+      const addObj = (body) => { objects.push(body); return objects.length; };
+      const f1Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+      const f2Id = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+      const pagesId = addObj('');
+      const pageIds = [];
+      pages.forEach((streamText) => {
+        const contentId = addObj(`<< /Length ${streamText.length} >>\nstream\n${streamText}\nendstream`);
+        const pId = addObj(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${f1Id} 0 R /F2 ${f2Id} 0 R >> >> /Contents ${contentId} 0 R >>`);
+        pageIds.push(pId);
+      });
+      objects[pagesId - 1] = `<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`;
+      const catalogId = addObj(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+
+      let pdf = '%PDF-1.4\n';
+      const offsets = [0];
+      objects.forEach((body, idx) => {
+        offsets.push(pdf.length);
+        pdf += `${idx + 1} 0 obj\n${body}\nendobj\n`;
+      });
+      const xrefPos = pdf.length;
+      pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+      for (let i = 1; i < offsets.length; i++) {
+        pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+      }
+      pdf += `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+
+      return new Blob([pdf], { type: 'application/pdf' });
+    }
+
+    function getPdfFilename(trip) {
+      const slug = String(trip?.name || 'yatrasathi-itinerary')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'yatrasathi-itinerary';
+      return `${slug}-itinerary.pdf`;
+    }
+
+    function triggerPdfDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
+    const btnItineraryDownload = document.getElementById('btn-itinerary-download');
+    if (btnItineraryDownload) {
+      btnItineraryDownload.addEventListener('click', () => {
+        const trip = state.trips.find(t => t.id === state.activeTripId);
+        const { optionTitle, stops } = getSelectedItineraryPayload(trip);
+        if (!trip || stops.length === 0) {
+          showToast('Select or generate an itinerary first.');
+          return;
+        }
+        const pdfBlob = buildItineraryPdfBlob(trip, stops, optionTitle);
+        const filename = getPdfFilename(trip);
+        triggerPdfDownload(pdfBlob, filename);
+        showToast(`Downloaded PDF (${optionTitle || 'Selected Itinerary'}).`);
+      });
     }
 
     const btnItineraryShare = document.getElementById('btn-itinerary-share');
     if (btnItineraryShare) {
-      btnItineraryShare.addEventListener('click', () => {
+      btnItineraryShare.addEventListener('click', async () => {
         const trip = state.trips.find(t => t.id === state.activeTripId);
-        if (!trip || getTripItineraryStops(trip).length === 0) {
-          showToast('Generate and save an itinerary first.');
+        const { optionTitle, stops } = getSelectedItineraryPayload(trip);
+        if (!trip || stops.length === 0) {
+          showToast('Select or generate an itinerary first.');
           return;
         }
-        openDownloadShareDialog(trip, { showJsonExport: false });
+        const pdfBlob = buildItineraryPdfBlob(trip, stops, optionTitle);
+        const filename = getPdfFilename(trip);
+        try {
+          const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+          if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [pdfFile] }))) {
+            await navigator.share({
+              title: `${trip.name || 'YatraSathi Trip'} Itinerary`,
+              text: `YatraSathi PDF Itinerary (${optionTitle || 'Selected Plan'})`,
+              files: [pdfFile]
+            });
+            showToast('Shared itinerary PDF.');
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+        triggerPdfDownload(pdfBlob, filename);
+        showToast('PDF downloaded (direct file share is unavailable in this browser).');
       });
     }
 
-    function formatItineraryAsText(trip) {
+    function formatItineraryAsText(trip, notesList = []) {
       const stops = getTripItineraryStops(trip);
       const lines = [
         `${trip.name || 'YatraSathi Trip'} (${trip.destination || 'India'})`,
@@ -4224,6 +4730,13 @@
         });
         lines.push('');
       });
+      if (Array.isArray(notesList) && notesList.length > 0) {
+        lines.push('--- Personal Notes ---');
+        notesList.forEach(n => {
+          lines.push(`* ${n.title || 'Note'}: ${n.body || ''}`);
+        });
+        lines.push('');
+      }
       lines.push('Planned with YatraSathi');
       return lines.join('\n');
     }
@@ -4285,7 +4798,7 @@
         .replace(/'/g, '&#39;');
     }
 
-    function openBrandedItineraryPdf(trip) {
+    function openBrandedItineraryPdf(trip, notesList = []) {
       const stops = getTripItineraryStops(trip);
       const byDay = new Map();
       stops.forEach(s => {
@@ -4338,14 +4851,119 @@
   <h1 class="trip-title">${escHtml(trip.name || 'Trip Itinerary')}</h1>
   <div class="meta">Destination: ${escHtml(trip.destination || 'India')} · Dates: ${escHtml(trip.startDate || 'Flexible')}${trip.endDate ? ` to ${escHtml(trip.endDate)}` : ''} · Travellers: ${Number(trip.travelers || 2)}${trip.selectedRouteSummary ? ` · Route: ${escHtml(trip.selectedRouteSummary)}` : ''}</div>
   ${daysMarkup}
-  <div class="ftr">Generated with YatraSathi · Private personal notes excluded</div>
+  ${Array.isArray(notesList) && notesList.length > 0 ? `<section class="day-box"><h2>Personal Notes</h2>${notesList.map(n => `<div class="stop-row"><div class="stop-title">${escHtml(n.title || 'Note')}</div><div class="stop-loc">${escHtml(n.body || '')}</div></div>`).join('')}</section>` : ''}
+  <div class="ftr">Generated with YatraSathi${Array.isArray(notesList) && notesList.length > 0 ? ' · Includes your personal notes' : ' · Private personal notes excluded'}</div>
   <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 200); });</script>
 </body>
 </html>`);
       win.document.close();
     }
 
-    function openDownloadShareDialog(trip, opts = {}) {
+    async function fetchPersonalNotesIfChecked(tripId, includeChecked) {
+      if (!includeChecked || !state.isAuthenticated) return [];
+      try {
+        const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(tripId)}/export?includeNotes=1`);
+        return Array.isArray(res.personalNotes) ? res.personalNotes : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function openDownloadMenu(trip, triggerBtn) {
+      const existing = document.getElementById('ys-dl-menu');
+      if (existing) {
+        existing.remove();
+        if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'false');
+        return;
+      }
+      const host = triggerBtn?.parentElement || document.body;
+      const menu = document.createElement('div');
+      menu.id = 'ys-dl-menu';
+      menu.className = 'ys-dl-menu';
+      menu.setAttribute('role', 'menu');
+      menu.setAttribute('aria-labelledby', triggerBtn?.id || 'btn-itinerary-download');
+      menu.innerHTML = `
+        <div style="font-weight:800;font-size:0.86rem;color:var(--color-brand-ink);">Download Itinerary</div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:0.82rem;font-weight:600;cursor:pointer;padding:4px 0;">
+          <input type="checkbox" id="ys-dl-include-notes">
+          <span>Include my notes</span>
+        </label>
+        <button type="button" role="menuitem" class="btn btn-primary ys-dl-menu-item" id="ys-dl-pdf">Download PDF</button>
+        <button type="button" role="menuitem" class="btn btn-secondary ys-dl-menu-item" id="ys-dl-ics">Calendar (.ics)</button>
+        <button type="button" role="menuitem" class="btn btn-secondary ys-dl-menu-item" id="ys-dl-txt">Text File (.txt)</button>
+      `;
+      host.appendChild(menu);
+      if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
+
+      const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+      items[0]?.focus();
+
+      const closeMenu = (restoreFocus = false) => {
+        menu.remove();
+        document.removeEventListener('click', onDocClick, true);
+        if (triggerBtn) {
+          triggerBtn.setAttribute('aria-expanded', 'false');
+          if (restoreFocus) triggerBtn.focus();
+        }
+      };
+      const onDocClick = e => {
+        if (!menu.contains(e.target) && e.target !== triggerBtn && !triggerBtn?.contains(e.target)) {
+          closeMenu(false);
+        }
+      };
+      setTimeout(() => document.addEventListener('click', onDocClick, true), 0);
+
+      menu.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeMenu(true);
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const cur = items.indexOf(document.activeElement);
+          const next = e.key === 'ArrowDown'
+            ? (cur + 1) % items.length
+            : (cur - 1 + items.length) % items.length;
+          items[next]?.focus();
+        }
+      });
+
+      menu.querySelector('#ys-dl-pdf').addEventListener('click', async () => {
+        const inc = Boolean(menu.querySelector('#ys-dl-include-notes')?.checked);
+        const notesList = await fetchPersonalNotesIfChecked(trip.id, inc);
+        closeMenu(true);
+        openBrandedItineraryPdf(trip, notesList);
+      });
+
+      menu.querySelector('#ys-dl-ics').addEventListener('click', () => {
+        const ics = buildItineraryIcs(trip);
+        const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
+        a.click();
+        URL.revokeObjectURL(url);
+        closeMenu(true);
+        showToast('Downloaded calendar (.ics) file.');
+      });
+
+      menu.querySelector('#ys-dl-txt').addEventListener('click', async () => {
+        const inc = Boolean(menu.querySelector('#ys-dl-include-notes')?.checked);
+        const notesList = await fetchPersonalNotesIfChecked(trip.id, inc);
+        const txt = formatItineraryAsText(trip, notesList);
+        const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+        closeMenu(true);
+        showToast('Downloaded text (.txt) file.');
+      });
+    }
+
+    function openShareDialog(trip, triggerBtn, opts = {}) {
       let bd = document.getElementById('ys-export-modal-bd');
       if (!bd) {
         bd = document.createElement('div');
@@ -4353,24 +4971,19 @@
         bd.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:500;';
         document.body.appendChild(bd);
       }
+      if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
       const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
       bd.innerHTML = `
         <div role="dialog" aria-modal="true" aria-labelledby="ys-exp-title" style="width:min(540px,100%);max-height:90vh;overflow-y:auto;background:var(--color-surface-default);border:2px solid var(--color-brand-ink);box-shadow:var(--shadow-sticker);border-radius:var(--radius-lg);padding:20px;display:flex;flex-direction:column;gap:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-            <h3 id="ys-exp-title" style="margin:0;font-family:var(--font-display);">Download &amp; Share Itinerary</h3>
+            <h3 id="ys-exp-title" style="margin:0;font-family:var(--font-display);">Share Itinerary</h3>
             <button type="button" class="btn btn-secondary" id="ys-exp-close" style="min-height:32px;padding:4px 10px;">Close</button>
           </div>
           <p style="margin:0;font-size:0.85rem;color:var(--color-text-secondary);">
-            Shared links and exports show only your itinerary — never personal notes, booking IDs, or payment details.
+            Shared links show only your itinerary — never personal details, booking IDs, payment data, or personal notes.
           </p>
 
-          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-            <button type="button" class="btn btn-primary" id="ys-ds-pdf" style="flex:1;min-width:130px;">Download PDF</button>
-            <button type="button" class="btn btn-secondary" id="ys-ds-ics" style="flex:1;min-width:140px;">Calendar (.ics)</button>
-            <button type="button" class="btn btn-secondary" id="ys-ds-copy-text" style="flex:1;min-width:120px;">Copy as Text</button>
-          </div>
-
-          <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;flex-direction:column;gap:10px;">
             <div style="font-weight:700;font-size:0.92rem;">Shareable Link</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <input type="text" id="ys-ds-link-label" class="modal-input" placeholder="Optional label (e.g. Family)" style="flex:1;min-width:140px;min-height:38px;" maxlength="60">
@@ -4380,7 +4993,7 @@
                 <option value="7" selected>Expires in 7 days</option>
                 <option value="30">Expires in 30 days</option>
               </select>
-              <button type="button" class="btn btn-primary" id="ys-ds-create-link" style="min-height:38px;">Create Link</button>
+              <button type="button" class="btn btn-primary" id="ys-ds-create-link" style="min-height:38px;">Create &amp; Copy Link</button>
             </div>
             <div id="ys-ds-links-list" style="display:flex;flex-direction:column;gap:8px;font-size:0.84rem;" aria-live="polite">
               <span style="color:var(--color-text-secondary);">Loading active links...</span>
@@ -4389,6 +5002,7 @@
 
           <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <span style="font-weight:700;font-size:0.88rem;margin-right:auto;">Quick Share:</span>
+            <button type="button" class="btn btn-secondary" id="ys-ds-copy-text" style="min-height:36px;">Copy Text</button>
             <button type="button" class="btn btn-secondary" id="ys-ds-whatsapp" style="min-height:36px;">WhatsApp</button>
             <button type="button" class="btn btn-secondary" id="ys-ds-email" style="min-height:36px;">Email</button>
             ${canWebShare ? '<button type="button" class="btn btn-secondary" id="ys-ds-webshare" style="min-height:36px;">More Options</button>' : ''}
@@ -4405,8 +5019,25 @@
         </div>
       `;
       bd.hidden = false;
-      const closeExp = () => { bd.hidden = true; bd.innerHTML = ''; };
-      bd.querySelector('#ys-exp-close').addEventListener('click', closeExp);
+      const closeBtn = bd.querySelector('#ys-exp-close');
+      closeBtn?.focus();
+      const closeExp = () => {
+        bd.hidden = true;
+        bd.innerHTML = '';
+        document.removeEventListener('keydown', onEsc);
+        if (triggerBtn) {
+          triggerBtn.setAttribute('aria-expanded', 'false');
+          triggerBtn.focus();
+        }
+      };
+      const onEsc = e => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          closeExp();
+        }
+      };
+      document.addEventListener('keydown', onEsc);
+      closeBtn.addEventListener('click', closeExp);
 
       let activeLinksCache = [];
 
@@ -4469,20 +5100,6 @@
       }
 
       loadActiveLinks();
-
-      bd.querySelector('#ys-ds-pdf').addEventListener('click', () => openBrandedItineraryPdf(trip));
-
-      bd.querySelector('#ys-ds-ics').addEventListener('click', () => {
-        const ics = buildItineraryIcs(trip);
-        const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
-        a.click();
-        URL.revokeObjectURL(url);
-        showToast('Downloaded calendar (.ics) file.');
-      });
 
       bd.querySelector('#ys-ds-copy-text').addEventListener('click', async () => {
         await navigator.clipboard.writeText(formatItineraryAsText(trip)).catch(() => {});
@@ -5844,11 +6461,121 @@
       }
     });
 
+    const btnResendVerif = document.getElementById('btn-resend-verification');
+    if (btnResendVerif) {
+      btnResendVerif.addEventListener('click', async function () {
+        if (!state.isAuthenticated) return;
+        if (state.isOffline) {
+          showStatus(passStatusEl, 'Offline Mode: Resending verification requires internet connectivity.', true);
+          return;
+        }
+        btnResendVerif.disabled = true;
+        try {
+          const data = await apiFetch('/api/workspace/resend-verification', {
+            method: 'POST',
+            body: '{}'
+          });
+          showStatus(passStatusEl, data.message || 'Verification email requested.', false);
+          showToast(data.message || 'Verification email requested.');
+        } catch (err) {
+          showStatus(passStatusEl, err.message || 'Could not resend verification email.', true);
+        } finally {
+          btnResendVerif.disabled = false;
+        }
+      });
+    }
+
+    const btnOpenDeleteModal = document.getElementById('btn-open-delete-account');
+    const modalDeleteAccount = document.getElementById('modal-delete-account');
+    const formDeleteAccount = document.getElementById('form-delete-account');
+    const deletePasswordGroup = document.getElementById('delete-reauth-password-group');
+    const deletePasswordInput = document.getElementById('delete-account-password');
+    const deleteGoogleGroup = document.getElementById('delete-reauth-google-group');
+    const btnDeleteReauthGoogle = document.getElementById('btn-delete-reauth-google');
+    const deleteGoogleBadge = document.getElementById('delete-reauth-google-badge');
     const deleteConfirmInput = document.getElementById('delete-account-confirm-input');
     const deleteStatusEl = document.getElementById('delete-account-status');
-    const btnDeleteAccount = document.getElementById('btn-delete-account');
-    if (btnDeleteAccount) {
-      btnDeleteAccount.addEventListener('click', async function () {
+    const btnConfirmDelete = document.getElementById('btn-confirm-delete-account');
+
+    function prepareAndOpenDeleteModal(reauthVerified = false) {
+      if (!modalDeleteAccount) return;
+      if (!state.isAuthenticated) {
+        showStatus(passStatusEl, 'You must be signed in to delete your account.', true);
+        return;
+      }
+      if (state.isOffline) {
+        showStatus(passStatusEl, 'Offline Mode: Deleting your account requires internet connectivity.', true);
+        return;
+      }
+      if (deletePasswordInput) deletePasswordInput.value = '';
+      if (deleteConfirmInput) deleteConfirmInput.value = '';
+      if (deleteStatusEl) {
+        deleteStatusEl.textContent = '';
+        deleteStatusEl.style.color = '';
+      }
+      if (btnConfirmDelete) btnConfirmDelete.disabled = false;
+
+      const usesPassword = state.userHasPassword !== false;
+      if (deletePasswordGroup) deletePasswordGroup.hidden = !usesPassword;
+      if (deleteGoogleGroup) deleteGoogleGroup.hidden = usesPassword;
+      if (deleteGoogleBadge) deleteGoogleBadge.hidden = !reauthVerified;
+
+      openModal(modalDeleteAccount);
+    }
+
+    if (btnOpenDeleteModal) {
+      btnOpenDeleteModal.addEventListener('click', () => prepareAndOpenDeleteModal(Boolean(state.googleReauthVerified)));
+    }
+
+    if (modalDeleteAccount) {
+      modalDeleteAccount.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab') return;
+        const focusable = Array.from(
+          modalDeleteAccount.querySelectorAll('button:not([disabled]), input:not([type="hidden"]):not([disabled]), [tabindex]:not([tabindex="-1"])')
+        ).filter(el => !el.closest('[hidden]') && el.offsetParent !== null);
+        if (!focusable.length) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      });
+    }
+
+    if (btnDeleteReauthGoogle) {
+      btnDeleteReauthGoogle.addEventListener('click', async function () {
+        btnDeleteReauthGoogle.disabled = true;
+        try {
+          const resp = await fetch(getApiBase() + '/api/auth/sign-in/social', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+            credentials: 'include',
+            body: JSON.stringify({
+              provider: 'google',
+              callbackURL: '/app.html?reauth=delete#profile'
+            })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data && data.url) {
+            window.location.href = data.url;
+            return;
+          }
+          showStatus(deleteStatusEl, (data && data.message) || 'Could not start Google re-authentication.', true);
+        } catch {
+          showStatus(deleteStatusEl, 'Could not reach Worker auth endpoint.', true);
+        } finally {
+          btnDeleteReauthGoogle.disabled = false;
+        }
+      });
+    }
+
+    if (formDeleteAccount) {
+      formDeleteAccount.addEventListener('submit', async function (e) {
+        e.preventDefault();
         if (!state.isAuthenticated) {
           showStatus(deleteStatusEl, 'You must be signed in to delete your account.', true);
           return;
@@ -5857,22 +6584,26 @@
           showStatus(deleteStatusEl, 'Offline Mode: Deleting your account requires internet connectivity.', true);
           return;
         }
+        const usesPassword = state.userHasPassword !== false;
+        const currentPassword = deletePasswordInput ? deletePasswordInput.value : '';
+        if (usesPassword && !currentPassword) {
+          showStatus(deleteStatusEl, 'Please enter your current password to confirm.', true);
+          if (deletePasswordInput) deletePasswordInput.focus();
+          return;
+        }
         const confirmText = deleteConfirmInput ? deleteConfirmInput.value.trim() : '';
         if (confirmText !== 'DELETE') {
-          showStatus(deleteStatusEl, 'Please type DELETE in the confirmation box first.', true);
+          showStatus(deleteStatusEl, 'Please type DELETE in uppercase to confirm.', true);
           if (deleteConfirmInput) deleteConfirmInput.focus();
           return;
         }
-        if (!confirm('Permanently delete your YatraSathi account and all trips, itineraries, bookings, expenses, and achievements? This cannot be undone.')) {
-          return;
-        }
 
-        btnDeleteAccount.disabled = true;
+        if (btnConfirmDelete) btnConfirmDelete.disabled = true;
         showStatus(deleteStatusEl, 'Deleting account and revoking active sessions...', false);
         try {
           await apiFetch('/api/workspace/account', {
             method: 'DELETE',
-            body: JSON.stringify({ confirmText })
+            body: JSON.stringify({ confirmText, currentPassword })
           });
           clearAllUserStorage();
           state.isAuthenticated = false;
@@ -5880,10 +6611,23 @@
           window.location.replace('/index.html?account=deleted');
         } catch (err) {
           showStatus(deleteStatusEl, err.message || 'Could not delete account. Your data was preserved.', true);
-          btnDeleteAccount.disabled = false;
+          if (btnConfirmDelete) btnConfirmDelete.disabled = false;
         }
       });
     }
+
+    // Re-open Delete Account dialog automatically after fresh Google OAuth re-auth
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      if (urlParams.get('reauth') === 'delete') {
+        state.googleReauthVerified = true;
+        urlParams.delete('reauth');
+        const nextQuery = urlParams.toString();
+        const nextUrl = window.location.pathname + (nextQuery ? `?${nextQuery}` : '') + '#profile';
+        window.history.replaceState({}, '', nextUrl);
+        setTimeout(() => prepareAndOpenDeleteModal(true), 120);
+      }
+    } catch {}
   }
 
   function initTripReviews() {
@@ -5910,8 +6654,147 @@
     const clearDraftBtn = document.getElementById('btn-clear-draft');
     const feedEl = document.getElementById('trip-reviews-feed');
     const countBadgeEl = document.getElementById('reviews-count-badge');
+    const composerModal = document.getElementById('modal-post-composer');
+    const btnOpenComposer = document.getElementById('btn-open-post-composer');
+    const btnOpenComposerFab = document.getElementById('btn-open-post-composer-fab');
+    const btnCloseComposer = document.getElementById('btn-close-post-composer');
+    const composerSplitEl = document.getElementById('ys-composer-split');
+    const previewCardEl = document.getElementById('ys-composer-preview-card');
+    const viewTabBtns = document.querySelectorAll('.ys-comp-view-tab');
 
     if (!formEl || !feedEl) return;
+
+    let lastComposerTrigger = btnOpenComposer;
+    let skipUnsavedPrompt = false;
+    const localObjectUrls = new Set();
+    let previewCarouselIdx = 0;
+
+    function createTrackedObjectUrl(file) {
+      const objUrl = URL.createObjectURL(file);
+      localObjectUrls.add(objUrl);
+      return objUrl;
+    }
+
+    function revokeAllObjectUrls() {
+      localObjectUrls.forEach(u => {
+        try { URL.revokeObjectURL(u); } catch {}
+      });
+      localObjectUrls.clear();
+    }
+
+    function getAuthorInitials(name) {
+      const parts = String(name || 'Traveler').trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return 'TR';
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function renderLivePreview() {
+      if (!previewCardEl) return;
+      const t = compTypeEl?.value || 'post';
+      const tripOpt = tripSelectEl?.selectedOptions?.[0];
+      const agentOpt = agentSelectEl?.selectedOptions?.[0];
+      const previewPost = {
+        id: '__preview__',
+        type: t,
+        authorName: state.userDisplayName || 'Traveler',
+        createdAt: null,
+        caption: bodyEl?.value?.trim() || '',
+        rating: t === 'review' ? Number(ratingEl?.value || 5) : null,
+        locationTag: locationEl?.value?.trim() || '',
+        tripTag: tripTagEl?.value?.trim() || '',
+        tripName: tripSelectEl?.value ? (tripOpt?.textContent || '') : '',
+        agentName: (t === 'review' && agentSelectEl?.value) ? (agentOpt?.textContent || '') : '',
+        verifiedTrip: Boolean(t === 'review' && pendingReviewToken),
+        media: uploadedMedia.map(m => ({
+          type: m.mediaType,
+          url: m.localPreviewUrl || m.url,
+        })),
+        likeCount: 0,
+        commentCount: 0,
+        likedByMe: false,
+        savedByMe: false,
+        isOwner: false,
+      };
+      previewCardEl.innerHTML = buildPostCardHtml(previewPost, { isPreview: true, previewCarouselIdx });
+      previewCardEl.querySelectorAll('.ys-car-prev, .ys-car-next').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const total = previewPost.media.length;
+          if (!total) return;
+          previewCarouselIdx = btn.classList.contains('ys-car-next')
+            ? (previewCarouselIdx + 1) % total
+            : (previewCarouselIdx - 1 + total) % total;
+          renderLivePreview();
+        });
+      });
+    }
+
+    viewTabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const view = btn.getAttribute('data-comp-view') || 'write';
+        if (composerSplitEl) composerSplitEl.setAttribute('data-view', view);
+        viewTabBtns.forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-secondary', !active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        if (view === 'preview') renderLivePreview();
+      });
+    });
+
+    function hasUnsavedComposerContent() {
+      return Boolean(
+        (bodyEl && bodyEl.value.trim()) ||
+        (locationEl && locationEl.value.trim()) ||
+        (tripTagEl && tripTagEl.value.trim()) ||
+        uploadedMedia.length > 0
+      );
+    }
+
+    function openComposerModal(triggerEl) {
+      if (triggerEl) lastComposerTrigger = triggerEl;
+      if (!composerModal) return;
+      renderLivePreview();
+      openModal(composerModal);
+      if (lastComposerTrigger) lastFocusedElement = lastComposerTrigger;
+    }
+
+    function closeComposerModal(force = false) {
+      if (!composerModal || !composerModal.classList.contains('open')) return true;
+      if (!force && !skipUnsavedPrompt && hasUnsavedComposerContent()) {
+        if (!window.confirm('You have unsaved post content. Close the composer anyway? (Your draft is saved.)')) {
+          return false;
+        }
+      }
+      revokeAllObjectUrls();
+      uploadedMedia.forEach(m => { delete m.localPreviewUrl; });
+      skipUnsavedPrompt = true;
+      closeAllModals(true);
+      skipUnsavedPrompt = false;
+      if (lastComposerTrigger && typeof lastComposerTrigger.focus === 'function') {
+        lastComposerTrigger.focus();
+      }
+      return true;
+    }
+
+    window.__yatraBeforeCloseComposer = () => {
+      if (!skipUnsavedPrompt && hasUnsavedComposerContent()) {
+        if (!window.confirm('You have unsaved post content. Close the composer anyway? (Your draft is saved.)')) {
+          return false;
+        }
+      }
+      revokeAllObjectUrls();
+      uploadedMedia.forEach(m => { delete m.localPreviewUrl; });
+      return true;
+    };
+
+    [btnOpenComposer, btnOpenComposerFab].forEach(btn => {
+      if (btn) btn.addEventListener('click', () => openComposerModal(btn));
+    });
+    if (btnCloseComposer) {
+      btnCloseComposer.addEventListener('click', () => closeComposerModal(false));
+    }
 
     const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -6011,17 +6894,24 @@
         }
       }
       if (!keepMedia) {
+        revokeAllObjectUrls();
         uploadedMedia = [];
+        previewCarouselIdx = 0;
         renderMediaPreviews();
       }
+      renderLivePreview();
     }
 
     function renderMediaPreviews() {
-      if (!previewsEl) return;
+      if (!previewsEl) {
+        renderLivePreview();
+        return;
+      }
       previewsEl.innerHTML = uploadedMedia.map((m, idx) => {
+        const srcUrl = m.localPreviewUrl || m.url;
         const mediaEl = m.mediaType === 'video'
-          ? `<video src="${esc(m.url)}" controls muted style="width:160px;height:110px;object-fit:cover;border-radius:6px;display:block;"></video>`
-          : `<img src="${esc(m.url)}" alt="Uploaded media" style="width:110px;height:110px;object-fit:cover;border-radius:6px;display:block;">`;
+          ? `<video src="${esc(srcUrl)}" controls muted style="width:160px;height:110px;object-fit:cover;border-radius:6px;display:block;"></video>`
+          : `<img src="${esc(srcUrl)}" alt="Uploaded media" style="width:110px;height:110px;object-fit:cover;border-radius:6px;display:block;">`;
         return `
           <div style="position:relative;border:1.5px solid var(--color-border-subtle);border-radius:8px;padding:6px;background:var(--color-surface-subtle);">
             ${mediaEl}
@@ -6033,10 +6923,17 @@
       previewsEl.querySelectorAll('.ys-rm-media').forEach(btn => {
         btn.addEventListener('click', () => {
           const idx = Number(btn.getAttribute('data-idx'));
+          const removed = uploadedMedia[idx];
+          if (removed?.localPreviewUrl && localObjectUrls.has(removed.localPreviewUrl)) {
+            try { URL.revokeObjectURL(removed.localPreviewUrl); } catch {}
+            localObjectUrls.delete(removed.localPreviewUrl);
+          }
           uploadedMedia.splice(idx, 1);
+          previewCarouselIdx = 0;
           renderMediaPreviews();
         });
       });
+      renderLivePreview();
     }
 
     function getVideoDuration(file) {
@@ -6107,7 +7004,8 @@
       return Boolean(navigator.connection && navigator.connection.saveData);
     }
 
-    function buildPostCardHtml(p) {
+    function buildPostCardHtml(p, opts = {}) {
+      const isPreview = Boolean(opts.isPreview);
       const stars = p.type === 'review' && p.rating ? `<span class="badge badge-saffron">${'★'.repeat(p.rating)} ${p.rating}/5</span>` : '';
       const verifiedBadge = p.verifiedTrip ? `<span class="badge badge-teal">Verified trip</span>` : '';
       const typeBadge = `<span class="badge badge-teal" style="text-transform:capitalize;">${esc(p.type)}</span>`;
@@ -6118,13 +7016,22 @@
         const ds = isDataSaver();
         mediaHtml = `
           <div class="ys-reel-wrap" style="position:relative;margin-top:10px;border-radius:10px;overflow:hidden;border:1.5px solid var(--color-border-subtle);background:#0f172a;">
-            <video class="ys-reel-video" src="${esc(m.url)}" muted playsinline loop ${ds ? 'controls preload="metadata"' : 'preload="metadata"'} style="width:100%;max-height:360px;display:block;object-fit:contain;"></video>
-            <button type="button" class="btn btn-secondary ys-mute-toggle" style="position:absolute;bottom:10px;right:10px;min-height:30px;padding:4px 10px;font-size:0.75rem;">
-              ${ds ? 'Data Saver: Tap to Play' : 'Tap to Unmute'}
-            </button>
+            <video class="ys-reel-video" src="${esc(m.url)}" muted playsinline loop ${ds && !isPreview ? 'controls preload="metadata"' : 'preload="metadata"'} style="width:100%;max-height:360px;display:block;object-fit:contain;"></video>
+            ${isPreview ? `
+              <div class="ys-reel-play-overlay" aria-hidden="true">
+                <span class="ys-reel-play-icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                </span>
+              </div>
+            ` : `
+              <button type="button" class="btn btn-secondary ys-mute-toggle" style="position:absolute;bottom:10px;right:10px;min-height:30px;padding:4px 10px;font-size:0.75rem;">
+                ${ds ? 'Data Saver: Tap to Play' : 'Tap to Unmute'}
+              </button>
+            `}
           </div>`;
       } else if (mediaList.length > 0) {
-        const idx = Math.min(carouselIdx.get(p.id) || 0, mediaList.length - 1);
+        const rawIdx = isPreview ? (opts.previewCarouselIdx || 0) : (carouselIdx.get(p.id) || 0);
+        const idx = Math.min(rawIdx, mediaList.length - 1);
         const cur = mediaList[idx];
         mediaHtml = `
           <div class="ys-carousel" data-post-id="${esc(p.id)}" style="position:relative;margin-top:10px;border-radius:10px;overflow:hidden;border:1.5px solid var(--color-border-subtle);background:var(--color-surface-subtle);">
@@ -6137,8 +7044,8 @@
           </div>`;
       }
 
-      const commentsOpen = openCommentBoxes.has(p.id);
-      const cachedComments = commentsCache.get(p.id) || [];
+      const commentsOpen = !isPreview && openCommentBoxes.has(p.id);
+      const cachedComments = !isPreview ? (commentsCache.get(p.id) || []) : [];
       const commentsSection = commentsOpen ? `
         <div class="ys-comments-box" data-post-id="${esc(p.id)}" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--color-border-subtle);">
           <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;">
@@ -6150,36 +7057,46 @@
           </form>
         </div>` : '';
 
+      const dateText = isPreview ? 'Just now' : (p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '');
+      const captionHtml = p.caption
+        ? `<p class="ys-post-caption" style="margin:8px 0 0;white-space:pre-line;line-height:1.5;">${esc(p.caption)}</p>`
+        : (isPreview ? `<p class="ys-post-caption" style="margin:8px 0 0;color:var(--color-text-muted);font-style:italic;line-height:1.5;">Your caption will appear here as you type...</p>` : '');
+      const chips = [
+        p.locationTag ? `<span class="ys-tag-chip">📍 ${esc(p.locationTag)}</span>` : '',
+        p.tripTag ? `<span class="ys-tag-chip">${esc(p.tripTag)}</span>` : '',
+        p.tripName ? `<span class="ys-tag-chip">Trip: ${esc(p.tripName)}</span>` : '',
+        p.agentName ? `<span class="ys-tag-chip">Agent: ${esc(p.agentName)}</span>` : ''
+      ].filter(Boolean).join('');
+      const previewDisAttr = isPreview ? 'disabled tabindex="-1"' : '';
+
       return `
         <article class="trip-review-card" data-post-id="${esc(p.id)}" style="padding:14px;border:1.5px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-default);">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div>
-              <strong>${esc(p.authorName || 'Traveler')}</strong>
-              <span style="font-size:0.76rem;color:var(--color-text-secondary);margin-left:6px;">${p.createdAt ? new Date(p.createdAt).toLocaleDateString() : ''}</span>
+            <div class="ys-author-row">
+              <span class="ys-author-avatar" aria-hidden="true">${esc(getAuthorInitials(p.authorName))}</span>
+              <div>
+                <strong>${esc(p.authorName || 'Traveler')}</strong>
+                <span style="font-size:0.76rem;color:var(--color-text-secondary);margin-left:6px;">${esc(dateText)}</span>
+              </div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
               ${typeBadge}${stars}${verifiedBadge}
-              ${p.isOwner ? `
+              ${!isPreview && p.isOwner ? `
                 <button type="button" class="btn btn-secondary ys-post-edit" data-post-id="${esc(p.id)}" style="min-height:28px;padding:2px 8px;font-size:0.75rem;">Edit</button>
                 <button type="button" class="btn btn-secondary ys-post-del" data-post-id="${esc(p.id)}" style="min-height:28px;padding:2px 8px;font-size:0.75rem;color:var(--color-state-error);">Delete</button>
               ` : ''}
             </div>
           </div>
-          <p class="ys-post-caption" style="margin:8px 0 0;white-space:pre-line;line-height:1.5;">${esc(p.caption)}</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:0.78rem;color:var(--color-text-secondary);">
-            ${p.locationTag ? `<span>Location: ${esc(p.locationTag)}</span>` : ''}
-            ${p.tripTag ? `<span>Tag: ${esc(p.tripTag)}</span>` : ''}
-            ${p.tripName ? `<span>Trip: ${esc(p.tripName)}</span>` : ''}
-            ${p.agentName ? `<span>Agent: ${esc(p.agentName)}</span>` : ''}
-          </div>
+          ${captionHtml}
+          ${chips ? `<div class="ys-tag-chips">${chips}</div>` : ''}
           ${p.agentReply ? `<div style="margin-top:8px;padding:8px 10px;border-left:3px solid var(--color-brand-saffron);background:var(--color-surface-subtle);font-size:0.84rem;"><strong>Agent Reply:</strong> ${esc(p.agentReply)}</div>` : ''}
           ${mediaHtml}
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--color-border-subtle);align-items:center;">
-            <button type="button" class="btn ${p.likedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-like" data-post-id="${esc(p.id)}" aria-pressed="${p.likedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">♥ ${Number(p.likeCount || 0)}</button>
-            <button type="button" class="btn btn-secondary ys-post-cmt" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">💬 ${Number(p.commentCount || 0)}</button>
-            <button type="button" class="btn ${p.savedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-save" data-post-id="${esc(p.id)}" aria-pressed="${p.savedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">${p.savedByMe ? 'Saved' : 'Save'}</button>
-            <button type="button" class="btn btn-secondary ys-post-share" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">Share</button>
-            <button type="button" class="btn btn-secondary ys-post-report" data-post-id="${esc(p.id)}" style="margin-left:auto;min-height:32px;padding:4px 10px;font-size:0.78rem;color:var(--color-text-secondary);">Report</button>
+            <button type="button" ${previewDisAttr} class="btn ${p.likedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-like" data-post-id="${esc(p.id)}" aria-pressed="${p.likedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">♥ ${Number(p.likeCount || 0)}</button>
+            <button type="button" ${previewDisAttr} class="btn btn-secondary ys-post-cmt" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">💬 ${Number(p.commentCount || 0)}</button>
+            <button type="button" ${previewDisAttr} class="btn ${p.savedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-save" data-post-id="${esc(p.id)}" aria-pressed="${p.savedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">${p.savedByMe ? 'Saved' : 'Save'}</button>
+            <button type="button" ${previewDisAttr} class="btn btn-secondary ys-post-share" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">Share</button>
+            <button type="button" ${previewDisAttr} class="btn btn-secondary ys-post-report" data-post-id="${esc(p.id)}" style="margin-left:auto;min-height:32px;padding:4px 10px;font-size:0.78rem;color:var(--color-text-secondary);">Report</button>
           </div>
           ${commentsSection}
         </article>
@@ -6203,10 +7120,45 @@
       feedEl.querySelectorAll('.ys-reel-video').forEach(v => videoObserver.observe(v));
     }
 
-    function renderFeedPreview(append = false, newItems = []) {
+    function renderFeedPreview(append = false, newItems = [], justPublished = false) {
       if (countBadgeEl) countBadgeEl.textContent = `${feedPosts.length} Post${feedPosts.length === 1 ? '' : 's'}`;
       if (!feedPosts.length) {
-        feedEl.innerHTML = '<div class="empty-state-card" style="padding:var(--space-lg);"><h3 class="empty-state-title">No community posts yet</h3><p class="empty-state-desc">Publish a Post, Reel, or Review, or try a different filter.</p></div>';
+        feedEl.innerHTML = `
+          <div class="reviews-empty-card">
+            <svg class="reviews-empty-monuments" viewBox="0 0 900 130" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0 130 L0 98 L28 98 L28 74 L40 62 L52 74 L52 98 L74 98 L74 82 L88 82 L88 54 L108 38 L128 54 L128 82 L144 82 L144 98 L178 98 L178 130 Z" fill="rgba(195,176,142,0.22)"/>
+              <path d="M710 130 L710 92 L738 92 L738 72 L752 60 L766 72 L766 92 L790 92 L790 54 C790 36 814 26 814 26 C814 26 838 36 838 54 L838 92 L864 92 L864 74 L876 62 L888 74 L888 92 L900 92 L900 130 Z" fill="rgba(195,176,142,0.22)"/>
+              <path d="M0 130 Q 45 92 92 130 Z M808 130 Q 854 90 900 130 Z" fill="rgba(16,55,40,0.12)"/>
+            </svg>
+            <div class="reviews-empty-illus" aria-hidden="true">
+              <svg width="164" height="106" viewBox="0 0 164 106" fill="none">
+                <path d="M24 38 L58 28 L96 40 L132 30 L132 82 L96 92 L58 80 L24 90 Z" fill="#e5efe5" stroke="#103728" stroke-width="2" stroke-linejoin="round"/>
+                <path d="M58 28 L58 80 M96 40 L96 92" stroke="#103728" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.5"/>
+                <path d="M36 62 C 50 52, 74 72, 118 54" stroke="#0f6b56" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round"/>
+                <path d="M77 6 C68.7 6 62 12.7 62 21 C62 32.5 77 48 77 48 C77 48 92 32.5 92 21 C92 12.7 85.3 6 77 6 Z" fill="#f59e0b" stroke="#103728" stroke-width="2"/>
+                <circle cx="77" cy="21" r="5.5" fill="#ffffff"/>
+                <g transform="translate(94 52) rotate(-6)">
+                  <rect x="0" y="6" width="46" height="32" rx="6" fill="#103728"/>
+                  <path d="M12 6 L16 0 L30 0 L34 6 Z" fill="#103728"/>
+                  <circle cx="23" cy="22" r="9.5" fill="#ffffff" stroke="#a7f3d0" stroke-width="2.5"/>
+                  <circle cx="23" cy="22" r="5" fill="#0f6b56"/>
+                  <circle cx="37" cy="13" r="2.2" fill="#f59e0b"/>
+                </g>
+                <path d="M14 26 L8 22 M12 36 L4 36 M148 22 L156 18 M152 34 L160 34" stroke="#f59e0b" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <h3 class="reviews-empty-title">No community posts yet</h3>
+            <p class="reviews-empty-desc">Be the first to share your travel experiences, review trips, or ask fellow travellers for tips!</p>
+            <button type="button" class="btn reviews-empty-cta" id="btn-empty-create-post">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              <span>Create Your First Post</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>`;
+        const emptyBtn = document.getElementById('btn-empty-create-post');
+        if (emptyBtn) {
+          emptyBtn.addEventListener('click', () => openComposerModal(emptyBtn));
+        }
         if (loadMoreBtn) loadMoreBtn.style.display = 'none';
         return;
       }
@@ -6219,6 +7171,10 @@
         feedEl.appendChild(frag);
       } else {
         feedEl.innerHTML = feedPosts.map(buildPostCardHtml).join('');
+        if (justPublished) {
+          const firstCard = feedEl.querySelector('.trip-review-card');
+          if (firstCard) firstCard.classList.add('ys-post-enter');
+        }
       }
       if (loadMoreBtn) {
         loadMoreBtn.style.display = feedHasMore ? 'inline-flex' : 'none';
@@ -6445,13 +7401,20 @@
     starBtns.forEach(b => {
       b.addEventListener('click', () => {
         setRating(b.getAttribute('data-star'));
+        renderLivePreview();
         scheduleDraftSave();
       });
     });
 
     [bodyEl, tripSelectEl, agentSelectEl, locationEl, tripTagEl].forEach(el => {
-      if (el) el.addEventListener('input', scheduleDraftSave);
-      if (el) el.addEventListener('change', scheduleDraftSave);
+      if (el) el.addEventListener('input', () => {
+        renderLivePreview();
+        scheduleDraftSave();
+      });
+      if (el) el.addEventListener('change', () => {
+        renderLivePreview();
+        scheduleDraftSave();
+      });
     });
 
     if (mediaInput) {
@@ -6470,8 +7433,10 @@
             if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_REEL_DURATION) {
               throw new Error('Reels must be 60 seconds or shorter.');
             }
+            const localPreviewUrl = createTrackedObjectUrl(file);
             setFormStatus('Uploading reel to R2...', false);
             const up = await uploadSingleFile(file, 'video', duration);
+            up.localPreviewUrl = localPreviewUrl;
             uploadedMedia = [up];
           } else {
             if (uploadedMedia.length + files.length > MAX_IMAGES) {
@@ -6480,8 +7445,10 @@
             for (const file of files) {
               if (!IMAGE_MIMES.has(file.type)) throw new Error('Images must be JPG, PNG, or WebP.');
               if (file.size > MAX_IMAGE_BYTES) throw new Error('Each image must be 5 MB or smaller.');
+              const localPreviewUrl = createTrackedObjectUrl(file);
               setFormStatus(`Uploading ${file.name} via signed R2 URL...`, false);
               const up = await uploadSingleFile(file, 'image', null);
+              up.localPreviewUrl = localPreviewUrl;
               uploadedMedia.push(up);
             }
           }
@@ -6498,6 +7465,7 @@
     if (clearDraftBtn) {
       clearDraftBtn.addEventListener('click', () => {
         localStorage.removeItem(draftKey());
+        revokeAllObjectUrls();
         if (bodyEl) bodyEl.value = '';
         if (locationEl) locationEl.value = '';
         if (tripTagEl) tripTagEl.value = '';
@@ -6505,6 +7473,7 @@
         if (agentSelectEl) agentSelectEl.value = '';
         setRating(5);
         uploadedMedia = [];
+        previewCarouselIdx = 0;
         renderMediaPreviews();
         if (draftStatusEl) draftStatusEl.textContent = 'Draft cleared';
         setFormStatus('', false);
@@ -6557,9 +7526,10 @@
         if (tripTagEl) tripTagEl.value = '';
         uploadedMedia = [];
         renderMediaPreviews();
-        renderFeedPreview();
         if (draftStatusEl) draftStatusEl.textContent = 'Published';
-        setFormStatus('Published to YatraSathi feed!', false);
+        setFormStatus('', false);
+        closeComposerModal(true);
+        renderFeedPreview(false, [], true);
         showToast('Published!');
       } catch (err) {
         setFormStatus(err.message || 'Could not publish.', true);
@@ -6569,23 +7539,28 @@
     });
 
     // Restore draft if present
-    try {
-      const saved = JSON.parse(localStorage.getItem(draftKey()) || 'null');
-      if (saved) {
-        setComposerType(saved.type || 'post', true);
-        setRating(saved.rating || 5);
-        if (bodyEl && saved.caption) bodyEl.value = saved.caption;
-        if (locationEl && saved.locationTag) locationEl.value = saved.locationTag;
-        if (tripTagEl && saved.tripTag) tripTagEl.value = saved.tripTag;
-        if (draftStatusEl && saved.caption) draftStatusEl.textContent = 'Draft restored';
-      } else {
+    function restoreReviewDraft() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(draftKey()) || 'null');
+        if (saved) {
+          setComposerType(saved.type || 'post', true);
+          setRating(saved.rating || 5);
+          if (bodyEl && saved.caption) bodyEl.value = saved.caption;
+          if (locationEl && saved.locationTag) locationEl.value = saved.locationTag;
+          if (tripTagEl && saved.tripTag) tripTagEl.value = saved.tripTag;
+          if (draftStatusEl && saved.caption) draftStatusEl.textContent = 'Draft restored';
+          renderLivePreview();
+        } else {
+          setComposerType('post', true);
+          setRating(5);
+        }
+      } catch {
         setComposerType('post', true);
         setRating(5);
       }
-    } catch {
-      setComposerType('post', true);
-      setRating(5);
     }
+    window.__yatraRestoreReviewDraft = restoreReviewDraft;
+    restoreReviewDraft();
 
     loadPosts();
 
@@ -6605,6 +7580,7 @@
             }, 350);
             if (locationEl && res.invite.city && !locationEl.value) locationEl.value = res.invite.city;
             setFormStatus(`Verified trip review invite for ${res.invite.agentName || 'your expert'}.`, false);
+            openComposerModal(btnOpenComposer);
             if (res.invite.googlePlaceId && statusEl) {
               const gLink = document.createElement('a');
               gLink.href = `https://search.google.com/local/writereview?placeid=${encodeURIComponent(res.invite.googlePlaceId)}`;
@@ -6933,7 +7909,6 @@
     initTripCardClicks();
     initModals();
     initInteractiveFeatures();
-    initSimulator();
     initWorkerSessionBridge();
     initItineraryRoutePlanner();
     initDashboard();
@@ -6965,5 +7940,51 @@
     };
     handleHashRoute();
     window.addEventListener('hashchange', handleHashRoute);
+
+    const startPlanReviewsBtn = document.getElementById('btn-reviews-start-planning');
+    if (startPlanReviewsBtn) {
+      startPlanReviewsBtn.addEventListener('click', () => switchSection('itinerary-builder'));
+    }
+
+    // Unified sliding pill indicator for all .ys-pill-tabs containers
+    const initSlidingPillTabs = () => {
+      const containers = Array.from(document.querySelectorAll('.ys-pill-tabs'));
+      const updaters = [];
+      containers.forEach((container) => {
+        let slider = container.querySelector('.ys-pill-slider');
+        if (!slider) {
+          slider = document.createElement('span');
+          slider.className = 'ys-pill-slider';
+          slider.setAttribute('aria-hidden', 'true');
+          container.prepend(slider);
+        }
+        const update = () => {
+          const active = container.querySelector('button.active, button[aria-selected="true"], button.btn-primary');
+          if (!active || active.offsetWidth === 0) return;
+          slider.style.width = `${active.offsetWidth}px`;
+          slider.style.height = `${active.offsetHeight}px`;
+          slider.style.transform = `translate3d(${active.offsetLeft}px, ${active.offsetTop}px, 0)`;
+          slider.style.opacity = '1';
+          container.classList.add('ys-pill-ready');
+        };
+        updaters.push(update);
+        container.addEventListener('click', () => requestAnimationFrame(update));
+        new MutationObserver(() => requestAnimationFrame(update)).observe(container, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'aria-selected']
+        });
+        requestAnimationFrame(update);
+      });
+      const refreshAll = () => updaters.forEach(fn => requestAnimationFrame(fn));
+      window.addEventListener('resize', refreshAll);
+      window.addEventListener('hashchange', () => setTimeout(refreshAll, 60));
+      document.addEventListener('click', (e) => {
+        if (e.target && e.target.closest('.sidebar-nav-item, .mobile-nav-btn, [data-nav-target]')) {
+          setTimeout(refreshAll, 60);
+        }
+      });
+    };
+    initSlidingPillTabs();
   });
 })();

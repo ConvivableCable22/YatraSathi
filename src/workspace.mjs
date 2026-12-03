@@ -16,7 +16,9 @@ import {
   validateStateAndDestinations
 } from './destinations.mjs';
 import { generateGeminiItinerary, generateGeminiJaipurOptions, suggestJaipurPlaces } from './gemini.mjs';
-import { checkCsrf } from './role-auth.mjs';
+import { createAuth } from './auth.mjs';
+import { checkCsrf, writeAuditLog, hashPasswordPBKDF2, generateRandomToken, sha256Hex } from './role-auth.mjs';
+import { sendTransactionalEmailDirect } from './email/dispatcher.mjs';
 
 const VALID_TRIP_STATUSES = new Set(['planning', 'upcoming', 'active', 'completed', 'archived']);
 const VALID_EXPENSE_CATEGORIES = new Set(['transport', 'stay', 'food', 'activities', 'other']);
@@ -309,6 +311,22 @@ async function handleBootstrap(sessionUser, env) {
     noteCountsByTripId[r.trip_id] = Number(r.cnt || 0);
   }
 
+  const authAccountsRes = await db
+    .prepare(`SELECT providerId, password FROM account WHERE userId = ?`)
+    .bind(userId)
+    .all()
+    .catch(() => ({ results: [] }));
+  const authAccounts = authAccountsRes.results || [];
+  const googleLinked = authAccounts.some(a => a.providerId === 'google');
+  const hasBetterAuthPass = authAccounts.some(a => a.providerId === 'credential' && Boolean(a.password));
+  const roleUserRow = await db
+    .prepare(`SELECT role, password_hash FROM users WHERE id = ?`)
+    .bind(userId)
+    .first()
+    .catch(() => null);
+  const hasPassword = hasBetterAuthPass || Boolean(roleUserRow?.password_hash);
+  const effectiveRole = roleUserRow?.role || sessionUser.role || 'user';
+
   return jsonResponse({
     ok: true,
     noteCountsByTripId,
@@ -316,7 +334,10 @@ async function handleBootstrap(sessionUser, env) {
       id: userId,
       name: (profileRow && profileRow.display_name) || sessionUser.name || '',
       email: sessionUser.email || '',
-      emailVerified: Boolean(sessionUser.emailVerified)
+      emailVerified: Boolean(sessionUser.emailVerified),
+      googleLinked,
+      hasPassword,
+      role: effectiveRole
     },
     profile: {
       displayName: (profileRow && profileRow.display_name) || sessionUser.name || '',
@@ -422,7 +443,156 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     return jsonResponse({ ok: true, profile: { displayName, phone, pacing, budgetPref, interests } });
   }
 
+  if (path === '/api/workspace/resend-verification' && method === 'POST') {
+    if (sessionUser.emailVerified) {
+      return jsonResponse({ ok: true, alreadyVerified: true, message: 'Your email is already verified.' });
+    }
+    const userEmail = String(sessionUser.email || '').trim().toLowerCase();
+    if (!userEmail) {
+      return jsonResponse({ ok: false, code: 'NO_EMAIL', message: 'No email address found on this account.' }, 400);
+    }
+
+    const cooldownKey = await sha256Hex(`verify_resend:${userId}`);
+    const cooldownRow = await db
+      .prepare(`SELECT last_sent_at FROM email_cooldowns WHERE key_hash = ?`)
+      .bind(cooldownKey)
+      .first()
+      .catch(() => null);
+    if (cooldownRow && Number(cooldownRow.last_sent_at) > now - 60 * 1000) {
+      return jsonResponse({
+        ok: false,
+        code: 'RATE_LIMITED',
+        message: 'Please wait 60 seconds before requesting another verification email.'
+      }, 429);
+    }
+
+    await db
+      .prepare(
+        `INSERT INTO email_cooldowns (key_hash, purpose, last_sent_at, window_count)
+         VALUES (?, 'verify_email', ?, 1)
+         ON CONFLICT(key_hash) DO UPDATE SET last_sent_at = excluded.last_sent_at, window_count = email_cooldowns.window_count + 1`
+      )
+      .bind(cooldownKey, now)
+      .run()
+      .catch(() => {});
+
+    const rawToken = generateRandomToken(32);
+    const tokenHash = await sha256Hex(rawToken);
+    const tokId = `tok_${crypto.randomUUID().slice(0, 12)}`;
+    const expiresAt = now + 60 * 60 * 1000;
+    await db
+      .prepare(
+        `INSERT INTO auth_tokens (id, user_id, token_hash, purpose, expires_at, created_at)
+         VALUES (?, ?, ?, 'verify_email', ?, ?)`
+      )
+      .bind(tokId, userId, tokenHash, expiresAt, now)
+      .run()
+      .catch(() => {});
+
+    const verifyUrl = `${url.origin}/api/auth/verify-email?token=${encodeURIComponent(rawToken)}`;
+    const hasEmailSender = Boolean(
+      (env.EMAIL && env.CF_EMAIL_FROM) ||
+        (env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET && env.GMAIL_REFRESH_TOKEN && env.GMAIL_SENDER_ADDRESS)
+    );
+    if (hasEmailSender) {
+      await sendTransactionalEmailDirect({
+        to: userEmail,
+        subject: 'YatraSathi — Verify Your Email Address',
+        text: [
+          `Hello ${sessionUser.name || 'Traveler'},`,
+          '',
+          'Verify your YatraSathi email address to secure your account and enable Google account linking:',
+          verifyUrl,
+          '',
+          'If you did not request this, you can safely ignore this email.'
+        ].join('\n')
+      }, env).catch(() => {});
+      return jsonResponse({ ok: true, sent: true, message: 'Verification email sent. Check your inbox.' });
+    }
+
+    return jsonResponse({
+      ok: true,
+      sent: false,
+      message: 'Verification link generated (outbound email is not configured in this environment).'
+    });
+  }
+
   if (path === '/api/workspace/account' && method === 'DELETE') {
+    const clientIp = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
+    const rateKey = `delete_account:${userId}`;
+    const rateWindowStart = now - 15 * 60 * 1000;
+    const failCountRow = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM login_attempts WHERE email = ? AND success = 0 AND created_at > ?`)
+      .bind(rateKey, rateWindowStart)
+      .first()
+      .catch(() => null);
+    if (Number(failCountRow?.cnt || 0) >= 5) {
+      return jsonResponse({
+        ok: false,
+        code: 'RATE_LIMITED',
+        message: 'Too many failed deletion attempts. Please wait 15 minutes before trying again.'
+      }, 429);
+    }
+
+    const recordDeleteFailure = async () => {
+      await db
+        .prepare(`INSERT INTO login_attempts (id, email, ip, success, created_at) VALUES (?, ?, ?, 0, ?)`)
+        .bind(`la_${crypto.randomUUID().slice(0, 12)}`, rateKey, clientIp, now)
+        .run()
+        .catch(() => {});
+    };
+
+    const roleUserRow = await db
+      .prepare(`SELECT role, password_hash, salt FROM users WHERE id = ?`)
+      .bind(userId)
+      .first()
+      .catch(() => null);
+    const effectiveRole = String(roleUserRow?.role || sessionUser.role || 'user').toLowerCase();
+
+    if (effectiveRole === 'admin') {
+      return jsonResponse({
+        ok: false,
+        code: 'ADMIN_SELF_DELETE_FORBIDDEN',
+        message: 'Admin accounts cannot be self-deleted from Profile & Settings.'
+      }, 403);
+    }
+
+    if (effectiveRole === 'agent') {
+      const activeJob = await db
+        .prepare(
+          `SELECT id FROM expert_jobs
+           WHERE agent_user_id = ? AND LOWER(status) NOT IN ('completed', 'cancelled')
+           LIMIT 1`
+        )
+        .bind(userId)
+        .first()
+        .catch(() => null);
+      if (activeJob) {
+        return jsonResponse({
+          ok: false,
+          code: 'AGENT_ACTIVE_JOBS',
+          message: 'You have active client jobs. Complete or cancel all active jobs before deleting your account.'
+        }, 409);
+      }
+
+      const activeSub = await db
+        .prepare(
+          `SELECT id, status, current_period_end FROM agent_subscriptions
+           WHERE agent_id = ? AND LOWER(status) IN ('active', 'trial')
+           LIMIT 1`
+        )
+        .bind(userId)
+        .first()
+        .catch(() => null);
+      if (activeSub && (!activeSub.current_period_end || Date.parse(activeSub.current_period_end) > now)) {
+        return jsonResponse({
+          ok: false,
+          code: 'AGENT_ACTIVE_SUBSCRIPTION',
+          message: 'You have an active Partner subscription. Cancel or resolve your subscription before deleting your account.'
+        }, 409);
+      }
+    }
+
     const body = await request.json().catch(() => ({}));
     if (String(body.confirmText || '').trim() !== 'DELETE') {
       return jsonResponse({
@@ -432,37 +602,142 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       }, 400);
     }
 
+    // Re-authentication: password verification if password exists, else fresh Google session (<= 10 min)
+    const credAccount = await db
+      .prepare(`SELECT password FROM account WHERE userId = ? AND providerId = 'credential' LIMIT 1`)
+      .bind(userId)
+      .first()
+      .catch(() => null);
+    const hasPassword = Boolean(credAccount?.password || roleUserRow?.password_hash);
+
+    if (hasPassword) {
+      const currentPassword = String(body.currentPassword || '');
+      if (!currentPassword) {
+        return jsonResponse({
+          ok: false,
+          code: 'REAUTH_REQUIRED',
+          message: 'Please enter your current password to confirm account deletion.'
+        }, 401);
+      }
+
+      let passwordVerified = false;
+      if (credAccount?.password) {
+        const auth = createAuth(env, url.origin);
+        const ctx = await auth.$context;
+        passwordVerified = await ctx.password.verify({ hash: credAccount.password, password: currentPassword }).catch(() => false);
+      }
+      if (!passwordVerified && roleUserRow?.password_hash && roleUserRow?.salt) {
+        const computed = await hashPasswordPBKDF2(currentPassword, roleUserRow.salt);
+        passwordVerified = computed === roleUserRow.password_hash;
+      }
+
+      if (!passwordVerified) {
+        await recordDeleteFailure();
+        return jsonResponse({
+          ok: false,
+          code: 'INVALID_PASSWORD',
+          message: 'Incorrect password. Account deletion cancelled.'
+        }, 401);
+      }
+    } else {
+      const recentCutoff = now - 10 * 60 * 1000;
+      const baSess = await db
+        .prepare(`SELECT createdAt, updatedAt FROM session WHERE userId = ? ORDER BY updatedAt DESC LIMIT 1`)
+        .bind(userId)
+        .first()
+        .catch(() => null);
+      const baTs = baSess ? Number(new Date(baSess.updatedAt || baSess.createdAt || 0).getTime()) : 0;
+      const roleSess = await db
+        .prepare(`SELECT created_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`)
+        .bind(userId)
+        .first()
+        .catch(() => null);
+      const roleTs = roleSess ? Number(roleSess.created_at || 0) : 0;
+      const latestAuthTs = Math.max(Number.isFinite(baTs) ? baTs : 0, Number.isFinite(roleTs) ? roleTs : 0);
+
+      if (!latestAuthTs || latestAuthTs < recentCutoff) {
+        return jsonResponse({
+          ok: false,
+          code: 'GOOGLE_REAUTH_REQUIRED',
+          message: 'Please complete a fresh Google sign-in to confirm account deletion.'
+        }, 403);
+      }
+    }
+
+    // Collect and delete R2 media objects belonging to this user's posts
+    const mediaRowsRes = await db
+      .prepare(
+        `SELECT m.r2_key FROM media m
+         JOIN posts p ON p.id = m.post_id
+         WHERE p.user_id = ?`
+      )
+      .bind(userId)
+      .all()
+      .catch(() => ({ results: [] }));
+    const mediaKeys = (mediaRowsRes.results || []).map(r => r.r2_key).filter(Boolean);
+    for (const key of mediaKeys) {
+      if (env.REVIEWS_BUCKET) {
+        await env.REVIEWS_BUCKET.delete(key).catch(() => {});
+      }
+      await db.prepare(`DELETE FROM media_blobs WHERE r2_key = ?`).bind(key).run().catch(() => {});
+    }
+
     const userEmail = String(sessionUser.email || '').trim();
     const deleteStatements = [
       db.prepare(`DELETE FROM session WHERE userId = ?`).bind(userId),
+      db.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM account WHERE userId = ?`).bind(userId),
       ...(userEmail ? [db.prepare(`DELETE FROM verification WHERE identifier = ?`).bind(userEmail)] : []),
+      db.prepare(`DELETE FROM auth_tokens WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM google_otp_challenges WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM password_resets WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM email_logs WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM notifications WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM user_achievements WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM likes WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM comments WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM reports WHERE reporter_user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM saves WHERE user_id = ? OR post_id IN (SELECT id FROM posts WHERE user_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM media WHERE post_id IN (SELECT id FROM posts WHERE user_id = ?)`).bind(userId),
+      db.prepare(`DELETE FROM posts WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM review_invites WHERE customer_user_id = ? OR agent_user_id = ?`).bind(userId, userId),
+      db.prepare(`DELETE FROM content_reports WHERE author_user_id = ? OR reporter_user_id = ?`).bind(userId, userId),
       db.prepare(`DELETE FROM trip_reviews WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM activity_events WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM saved_destinations WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM user_profiles WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM bookings WHERE user_id = ?`).bind(userId),
       db.prepare(`DELETE FROM payment_orders WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM trip_share_links WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM itinerary_items WHERE created_by = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM expenses WHERE created_by = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM booking_notes WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM trip_notes WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM trip_members WHERE user_id = ? OR trip_id IN (SELECT id FROM trips WHERE owner_id = ?)`).bind(userId, userId),
       db.prepare(`DELETE FROM trips WHERE owner_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM expert_messages WHERE sender_user_id = ? OR request_id IN (SELECT id FROM expert_requests WHERE user_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM expert_quotes WHERE agent_user_id = ? OR request_id IN (SELECT id FROM expert_requests WHERE user_id = ?)`).bind(userId, userId),
+      db.prepare(`DELETE FROM expert_jobs WHERE user_id = ? OR agent_user_id = ?`).bind(userId, userId),
+      db.prepare(`DELETE FROM expert_requests WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM agent_applications WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM agent_profile_views WHERE agent_user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM agent_profiles WHERE user_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM agent_subscriptions WHERE agent_id = ?`).bind(userId),
+      db.prepare(`UPDATE mock_invoices SET subscriber_id = 'deleted_account' WHERE subscriber_id = ?`).bind(userId),
+      db.prepare(`DELETE FROM login_attempts WHERE email = ?`).bind(rateKey),
+      db.prepare(`DELETE FROM users WHERE id = ?`).bind(userId),
       db.prepare(`DELETE FROM user WHERE id = ?`).bind(userId)
     ];
 
     try {
       const batchResults = await db.batch(deleteStatements);
-      const userDeleteResult = batchResults[batchResults.length - 1];
-      if (!userDeleteResult?.meta?.changes) {
+      const usersRes = batchResults[batchResults.length - 2];
+      const userRes = batchResults[batchResults.length - 1];
+      if (!usersRes?.meta?.changes && !userRes?.meta?.changes) {
         return jsonResponse({ ok: false, code: 'ACCOUNT_NOT_FOUND', message: 'Account could not be deleted.' }, 404);
       }
-    } catch {
+    } catch (err) {
+      console.error('[AccountDelete] batch failed:', err?.message || err);
       return jsonResponse({
         ok: false,
         code: 'ACCOUNT_DELETE_FAILED',
@@ -470,11 +745,19 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       }, 500);
     }
 
+    await writeAuditLog(env, {
+      actorId: null,
+      action: 'account.deleted',
+      target: 'redacted',
+      details: { role: effectiveRole, mediaCleaned: mediaKeys.length }
+    });
+
     const isHttps = url.protocol === 'https:';
     const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     const secureFlag = isHttps ? '; Secure' : '';
     headers.append('Set-Cookie', `__Secure-better-auth.session_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`);
     headers.append('Set-Cookie', `better-auth.session_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`);
+    headers.append('Set-Cookie', `ys_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`);
     headers.append('Set-Cookie', `ys_google_otp=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`);
 
     return new Response(JSON.stringify({ ok: true, deleted: true }), { status: 200, headers });
@@ -863,17 +1146,129 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
         : (Array.isArray(profileInterests) && profileInterests.length ? profileInterests : ['heritage', 'food'])
     };
 
+    const rankPlacesByPreferences = (catalog, prefs) => {
+      const interestCats = new Map([
+        ['heritage', ['Forts and Heritage', 'Museums and Culture', 'Temples and Spiritual Places']],
+        ['food', ['Food and Cultural Experiences']],
+        ['markets', ['Markets and Shopping']],
+        ['nature', ['Gardens and Outdoor Attractions']]
+      ]);
+      const wantedCats = new Set();
+      (Array.isArray(prefs?.interests) ? prefs.interests : []).forEach(tag => {
+        (interestCats.get(String(tag).toLowerCase()) || []).forEach(c => wantedCats.add(c));
+      });
+      const budgetPref = String(prefs?.budgetPref || 'balanced').toLowerCase();
+
+      return catalog
+        .map((p, origIdx) => {
+          let score = 0;
+          if (wantedCats.size > 0 && wantedCats.has(p.category)) score += 100;
+          const cost = Number(p.estimatedCostPaise || 0);
+          if (budgetPref === 'budget') {
+            score += cost === 0 ? 30 : (cost <= 50000 ? 15 : -10);
+          } else if (budgetPref === 'luxury') {
+            score += cost >= 45000 ? 30 : (cost > 0 ? 15 : 0);
+          } else {
+            score += cost <= 120000 ? 10 : 0;
+          }
+          return { p, score, origIdx };
+        })
+        .sort((a, b) => (b.score - a.score) || (a.origIdx - b.origIdx))
+        .map(x => x.p);
+    };
+
+    const buildFallbackTwoOptions = (placeIds, days, prefs) => {
+      const catalog = getJaipurCatalogPlaces().filter(p => p.verified && Number.isFinite(p.lat) && Number.isFinite(p.lng));
+      const allowedSet = new Set(placeIds);
+      const pool = catalog.filter(p => allowedSet.has(p.placeId));
+      const ranked = rankPlacesByPreferences(pool.length >= 2 ? pool : catalog, prefs);
+      const pacing = String(prefs?.pacing || 'relaxed').toLowerCase();
+      const perDay = pacing === 'fast' ? 4 : (pacing === 'balanced' ? 3 : 2);
+      const paceTimesA = pacing === 'fast'
+        ? ['08:30 AM', '11:00 AM', '02:30 PM', '05:30 PM']
+        : (pacing === 'balanced' ? ['09:30 AM', '01:30 PM', '05:00 PM'] : ['10:30 AM', '04:00 PM']);
+      const paceTimesB = pacing === 'fast'
+        ? ['09:30 AM', '12:30 PM', '03:30 PM', '06:30 PM']
+        : (pacing === 'balanced' ? ['11:00 AM', '03:00 PM', '06:00 PM'] : ['12:00 PM', '05:30 PM']);
+
+      const makeOption = (id, title, summary, list, times) => {
+        const items = [];
+        let idx = 0;
+        for (let d = 1; d <= days; d++) {
+          const dayKey = `day-${d}`;
+          let count = 0;
+          while (count < perDay && idx < list.length) {
+            const p = list[idx++];
+            items.push({
+              placeId: p.placeId,
+              dayKey,
+              timeLabel: times[count % times.length] || p.timeLabel || '10:00 AM',
+              durationLabel: p.durationLabel || '90 mins',
+              title: p.title || p.name || 'Jaipur Highlight',
+              location: p.location || 'Jaipur, Rajasthan',
+              notes: `Curated suggestion (verify locally): ${p.notes || p.title || p.name || 'Jaipur Highlight'}`,
+              estimatedCostPaise: p.estimatedCostPaise || 0,
+              lat: p.lat,
+              lng: p.lng
+            });
+            count++;
+          }
+          if (count === 0) {
+            items.push({
+              placeId: null,
+              dayKey,
+              timeLabel: '10:00 AM',
+              durationLabel: 'Flexible',
+              title: 'Open Exploration Day — Jaipur',
+              location: 'Jaipur, Rajasthan',
+              notes: 'Open day for local cafés, shopping, or rest.',
+              estimatedCostPaise: 0,
+              lat: null,
+              lng: null
+            });
+          }
+        }
+        return { id, title, summary, items };
+      };
+
+      const totalNeeded = Math.max(2, days * perDay);
+      const primary = ranked.slice(0, totalNeeded);
+      const altSlice = ranked.length > primary.length
+        ? ranked.slice(1, 1 + totalNeeded).reverse()
+        : primary.slice().reverse();
+      const interestText = (Array.isArray(prefs?.interests) && prefs.interests.length)
+        ? prefs.interests.join(', ')
+        : 'heritage, food';
+      return {
+        options: [
+          makeOption('option1', `Option 1 / Route A — ${pacing.charAt(0).toUpperCase() + pacing.slice(1)} (${prefs?.budgetPref || 'balanced'})`, `Tailored for ${pacing} pace, ${prefs?.budgetPref || 'balanced'} budget, and ${interestText}.`, primary, paceTimesA),
+          makeOption('option2', 'Option 2 / Route B — Alternative Order & Sunset Pace', `Reordered ${pacing}-pace route focusing on ${interestText} with later starts.`, altSlice, paceTimesB)
+        ],
+        unmatchedCount: 0,
+        model: 'curated-fallback',
+        durationDays: days,
+        fallbackUsed: true
+      };
+    };
+
     let aiResult;
     try {
+      const verifiedCatalog = getJaipurCatalogPlaces().filter(p => p.verified && Number.isFinite(p.lat) && Number.isFinite(p.lng));
       const selectedPlaceIds = Array.isArray(body.selectedPlaceIds) && body.selectedPlaceIds.length > 0
         ? body.selectedPlaceIds
-        : getJaipurCatalogPlaces().filter(p => p.verified).map(p => p.placeId);
-      aiResult = await generateGeminiJaipurOptions(
-        { selectedPlaceIds, durationDays, preferences },
-        env
-      );
+        : rankPlacesByPreferences(verifiedCatalog, preferences).slice(0, 14).map(p => p.placeId);
+      try {
+        aiResult = await generateGeminiJaipurOptions(
+          { selectedPlaceIds, durationDays, preferences },
+          env
+        );
+      } catch (gemErr) {
+        const fallbackCodes = new Set(['GEMINI_TIMEOUT', 'GEMINI_TEMPORARILY_BUSY', 'GEMINI_QUOTA_EXCEEDED', 'GEMINI_NETWORK_ERROR', 'GEMINI_NOT_CONFIGURED']);
+        if (!fallbackCodes.has(gemErr?.code)) throw gemErr;
+        aiResult = buildFallbackTwoOptions(selectedPlaceIds, durationDays, preferences);
+      }
 
-      // Charge per-user rate-limit allowance only after a successful Gemini generation
+      // Charge per-user rate-limit allowance only after a successful generation
       const nextWindowStart = cooldownRow && (now - Number(cooldownRow.window_started_at) < 3_600_000)
         ? Number(cooldownRow.window_started_at)
         : now;
@@ -899,6 +1294,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
         durationDays: aiResult.durationDays,
         options: aiResult.options,
         unmatchedCount: aiResult.unmatchedCount,
+        fallbackUsed: Boolean(aiResult.fallbackUsed),
         disclaimer: 'AI-generated suggestions only — illustrative routes, not verified live directions, travel times, opening hours, availability, or prices.'
       });
     } catch (err) {

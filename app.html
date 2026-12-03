@@ -4,14 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>YatraSathi — Trip Planning Workspace</title>
+  <meta name="robots" content="noindex, nofollow">
   <meta name="description" content="Signed-in trip-planning workspace for YatraSathi: Explore India, My Trips, Itinerary Builder, Maps & Routes, Bookings, Expenses, Achievements, and Profile.">
   <link rel="icon" type="image/svg+xml" href="assets/brand/yatrasathi-favicon.svg">
   <link rel="apple-touch-icon" href="assets/brand/yatrasathi-favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/styles.css">
-  <link rel="stylesheet" href="css/app.css">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css?v=20261203b">
+  <link rel="stylesheet" href="css/app.css?v=20261203b">
+  <link rel="stylesheet" href="shared/ui/search-bar.css">
   <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
 </head>
 <body class="app-body">
@@ -37,14 +39,18 @@
     <aside class="app-sidebar" id="app-sidebar" aria-label="Application Navigation">
       <!-- Sidebar Header / Brand -->
       <div class="sidebar-header">
-        <a href="index.html" class="brand-logo" title="Back to YatraSathi Home">
-          <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-sidebar">
+        <a href="index.html" class="brand-logo sidebar-brand-stacked" title="Back to YatraSathi Home">
+          <img src="assets/brand/yatrasathi-mark.svg" alt="" class="sidebar-brand-mark" aria-hidden="true">
+          <span class="sidebar-brand-text">
+            <span class="sidebar-brand-wordmark">Yatra<span>Sathi</span></span>
+            <span class="sidebar-brand-tagline">Raaste naye, saath apna</span>
+          </span>
         </a>
         <button class="sidebar-close-btn" id="sidebar-close-btn" type="button" aria-label="Close navigation sidebar">×</button>
       </div>
 
-      <!-- Active Trip Context Card -->
-      <div class="sidebar-trip-context" id="sidebar-active-trip-box" title="Currently active trip plan">
+      <!-- Active Trip Context Card (kept hidden for JS state sync) -->
+      <div class="sidebar-trip-context" id="sidebar-active-trip-box" title="Currently active trip plan" style="display: none;">
         <div class="sidebar-context-label">Active Trip Context</div>
         <div class="sidebar-context-title" id="sidebar-active-trip-name">No active trip</div>
         <div class="sidebar-context-meta" id="sidebar-active-trip-meta">Create a Jaipur trip to start</div>
@@ -55,69 +61,95 @@
         <ul class="sidebar-menu">
           <li>
             <button class="sidebar-nav-item active" data-section="dashboard" type="button" aria-current="page">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
-              <span>Dashboard</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3L3 10.5V21a1 1 0 0 0 1 1h5v-6h6v6h5a1 1 0 0 0 1-1V10.5L12 3z"/></svg>
+              <span>Home</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="explore-india" type="button">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
               <span>Explore India</span>
-              <span class="sidebar-badge-pill" id="sidebar-saved-dest-badge">1 Curated</span>
+              <span class="sidebar-badge-pill" id="sidebar-saved-dest-badge" style="display: none;">1 Curated</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="my-trips" type="button">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2L16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
               <span>My Trips</span>
               <span class="sidebar-badge-count" id="sidebar-trips-count">2</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="itinerary-builder" type="button">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
               <span>Itinerary Builder</span>
             </button>
           </li>
           <li>
-            <button class="sidebar-nav-item" data-section="bookings" type="button">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+            <button class="sidebar-nav-item" data-section="bookings" type="button" disabled aria-disabled="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
               <span>Bookings</span>
+              <span class="sidebar-coming-soon">Coming soon</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="expenses" data-coming-soon="true" type="button" disabled aria-disabled="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9 8h6M9 11h6M11 8c1.5 0 2.5 1 2.5 2.2S12.5 12.5 11 12.5H9l4 4.5"/></svg>
               <span>Expenses</span>
               <span class="sidebar-coming-soon">Coming soon</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="achievements" data-coming-soon="true" type="button" disabled aria-disabled="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
               <span>Achievements</span>
               <span class="sidebar-coming-soon">Coming soon</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="profile-settings" type="button">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
               <span>Profile & Settings</span>
             </button>
           </li>
           <li>
             <button class="sidebar-nav-item" data-section="trip-reviews" type="button">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
               <span>Trip Reviews</span>
             </button>
           </li>
         </ul>
       </nav>
 
+      <!-- Decorative India Monument Skyline + Golden Swoosh at Sidebar Bottom -->
+      <div class="sidebar-skyline-art" aria-hidden="true">
+        <svg viewBox="0 0 244 110" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="sidebar-mist" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1d5b42" stop-opacity="0"/>
+              <stop offset="55%" stop-color="#287053" stop-opacity="0.32"/>
+              <stop offset="100%" stop-color="#174632" stop-opacity="0.72"/>
+            </linearGradient>
+          </defs>
+          <rect x="0" y="0" width="244" height="110" fill="url(#sidebar-mist)"/>
+          <!-- Distant minarets & domes -->
+          <path d="M0 105 L0 74 L12 74 L12 62 L18 58 L24 62 L24 72 L36 72 L38 46 L42 42 L46 46 L48 74 L60 74 L60 66 C65 56 75 56 80 66 L80 76 L92 76 L94 36 L98 31 L102 36 L104 74 L184 74 L186 36 L190 31 L194 36 L196 72 L208 72 L212 52 L220 46 L228 52 L232 72 L244 72 L244 105 Z" fill="#184c37" opacity="0.75"/>
+          <!-- Central Taj Mahal & Chhatris -->
+          <path d="M143 16 L145 24 L141 24 Z M143 24 C130 31 124 41 124 52 L162 52 C162 41 156 31 143 24 Z" fill="#1e5c42"/>
+          <path d="M112 52 L174 52 L174 105 L154 105 L154 78 Q143 65 132 78 L132 105 L112 105 Z" fill="#174934"/>
+          <path d="M136 105 L136 81 Q143 72 150 81 L150 105 Z" fill="#0d2e20" opacity="0.85"/>
+          <path d="M118 72 L125 72 L125 84 L118 84 Z M161 72 L168 72 L168 84 L161 84 Z" fill="#0d2e20" opacity="0.7"/>
+          <!-- Side domes -->
+          <path d="M106 44 C101 47 99 52 99 56 L113 56 C113 52 111 47 106 44 Z M180 44 C175 47 173 52 173 56 L187 56 C187 52 185 47 180 44 Z" fill="#1e5c42"/>
+          <!-- Flowing Saffron Accent Ribbon -->
+          <path d="M0 91 Q66 93 136 110 L0 110 Z" fill="#f59e0b"/>
+        </svg>
+      </div>
+
       <!-- Sidebar Footer User Card -->
       <div class="sidebar-footer">
         <div class="sidebar-user-card">
-          <div class="user-avatar" title="Signed in as Arnav (Owner)">AS</div>
+          <div class="user-avatar" title="Signed in traveler">AS</div>
           <div class="sidebar-user-info">
             <span class="sidebar-user-name">Arnav Sharma</span>
             <span class="sidebar-user-role">Trip Owner</span>
@@ -145,24 +177,6 @@
         </button>
       </header>
 
-      <!-- Environment & Simulation Bar -->
-      <aside class="prototype-status-bar" aria-label="Environment and simulation bar">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="prototype-tag" id="backend-status-tag">Cloudflare Workers + D1</span>
-          <span id="backend-status-desc">Checking verified Better Auth session...</span>
-        </div>
-        <div class="prototype-controls">
-          <span class="state-selector-label">Simulate UI State:</span>
-          <select id="state-simulator-select" class="state-select" aria-label="Simulate UI state">
-            <option value="normal">Normal (Interactive Trips)</option>
-            <option value="loading">Loading Skeletons</option>
-            <option value="empty">Empty Workspace</option>
-            <option value="offline">Offline (Read-Only Mode)</option>
-            <option value="error">Network / Authorization Error</option>
-          </select>
-        </div>
-      </aside>
-
       <!-- Offline Read-Only Banner -->
       <div id="offline-banner" class="offline-status-banner" role="status" aria-live="polite">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path><path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
@@ -185,202 +199,196 @@
              DASHBOARD OVERVIEW
              ========================================================================= -->
         <section id="section-dashboard" class="app-section active" aria-labelledby="heading-dashboard">
-          <div class="section-header-row dash-header-row">
-            <div class="dash-header-intro">
-              <span class="section-label">Traveler Overview</span>
-              <h1 id="heading-dashboard" class="section-main-heading">
-                <span id="dash-greeting-text">Good Morning, Arnav</span>
-              </h1>
-              <p class="section-subtitle" id="dash-greeting-sub">
-                Where shall we plan your next India journey?
-              </p>
-            </div>
-            <div class="dash-topbar-controls">
-              <form id="dash-dest-search-form" class="dash-search-form" role="search" aria-label="Search destinations">
-                <label class="skip-link" for="dash-dest-search-input">Search destinations</label>
-                <input id="dash-dest-search-input" class="dash-search-input" type="search" placeholder="Search destinations...">
-                <button class="dash-search-submit" type="submit" aria-label="Search destinations in Explore India">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                </button>
-              </form>
-              <div class="dash-notif-wrap">
-                <button class="dash-icon-btn" id="btn-dash-notifications" type="button" aria-label="Workspace notifications" aria-expanded="false" aria-controls="dash-notif-popover">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
-                  <span class="dash-notif-badge" id="dash-notif-count" aria-hidden="true">0</span>
-                </button>
-                <div id="dash-notif-popover" class="dash-notif-popover" role="region" aria-label="Recent notifications" hidden>
-                  <div class="dash-notif-header">Workspace Updates</div>
-                  <ul id="dash-notif-list" class="dash-notif-list"></ul>
+          <!-- Hero Header with India-wide Panoramic Skyline + Topbar Controls -->
+          <div class="dash-hero-banner">
+            <div class="dash-header-row">
+              <div class="dash-header-intro">
+                <h1 id="heading-dashboard" class="dash-hero-heading">
+                  <span id="dash-greeting-text">Good Morning, Traveler</span> <span aria-hidden="true">👋</span>
+                </h1>
+                <p class="dash-hero-sub" id="dash-greeting-sub">
+                  Where shall we plan your next India journey?
+                </p>
+                <div class="dash-hero-script-wrap">
+                  <span class="dash-hero-script">Dream it. Plan it. Live it.</span>
+                  <svg class="dash-hero-underline" viewBox="0 0 240 12" fill="none" aria-hidden="true">
+                    <path d="M2 9 C65 3, 165 2, 238 6" stroke="#f59e0b" stroke-width="3" stroke-linecap="round"/>
+                  </svg>
                 </div>
               </div>
-              <button class="dash-profile-btn" id="btn-dash-profile" type="button" aria-label="Open Profile and Settings">
-                <span class="dash-profile-avatar" id="dash-user-avatar" aria-hidden="true">AS</span>
-              </button>
-              <button class="btn btn-primary" id="btn-dash-new-trip" type="button">+ New Trip</button>
+              <div class="dash-topbar-controls">
+                <form id="dash-dest-search-form" class="dash-search-form" role="search" aria-label="Search destinations">
+                  <label class="skip-link" for="dash-dest-search-input">Search destinations</label>
+                  <input id="dash-dest-search-input" class="dash-search-input" type="search" placeholder="Search destinations...">
+                  <button class="dash-search-submit" type="submit" aria-label="Search destinations in Explore India">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                  </button>
+                </form>
+                <div class="dash-notif-wrap">
+                  <button class="dash-icon-btn" id="btn-dash-notifications" type="button" aria-label="Workspace notifications" aria-expanded="false" aria-controls="dash-notif-popover">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                    <span class="dash-notif-badge" id="dash-notif-count" aria-hidden="true">0</span>
+                  </button>
+                  <div id="dash-notif-popover" class="dash-notif-popover" role="region" aria-label="Recent notifications" hidden>
+                    <div class="dash-notif-header">Workspace Updates</div>
+                    <ul id="dash-notif-list" class="dash-notif-list"></ul>
+                  </div>
+                </div>
+                <button class="dash-profile-btn" id="btn-dash-profile" type="button" aria-label="Open Profile and Settings">
+                  <span class="dash-profile-avatar" id="dash-user-avatar" aria-hidden="true">AS</span>
+                </button>
+                <button class="btn btn-primary dash-new-trip-btn" id="btn-dash-new-trip" type="button">+ New Trip</button>
+              </div>
             </div>
-          </div>
 
-          <!-- Full-Width Travel Stats Strip -->
-          <section class="widget-card dash-stats-card dash-stats-strip" id="dash-stats-panel" aria-labelledby="heading-travel-stats" aria-live="polite">
-            <div class="dash-card-header" style="margin-bottom: var(--space-sm);">
-              <h2 id="heading-travel-stats" class="dash-stats-eyebrow">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-                <span>Your Travel Stats</span>
-              </h2>
-              <span class="dash-data-source-pill" id="dash-source-badge">Live Workspace Data</span>
-            </div>
-            <div class="dash-stats-body">
-              <div class="dash-stats-row">
-                <div class="dash-stat-box">
-                  <div class="dash-stat-top">
-                    <div class="dash-stat-icon dash-stat-icon-teal" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
-                    </div>
-                    <div class="dash-stat-val" id="dash-stat-trips">0</div>
+            <!-- 4-Card Travel Stats + Quote Strip -->
+            <div class="dash-stats-strip" id="dash-stats-panel" aria-label="Your Travel Stats" aria-live="polite">
+              <span class="sr-only" id="dash-source-badge">Live Workspace Data</span>
+              <div class="dash-stats-grid">
+                <button class="dash-stat-card" type="button" data-jump-section="my-trips">
+                  <div class="dash-stat-icon dash-stat-icon-teal" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
                   </div>
                   <div class="dash-stat-copy">
                     <div class="dash-stat-label">Trips Planned</div>
-                    <div class="dash-stat-cap" id="dash-stat-trips-cap">Active blueprints</div>
+                    <div class="dash-stat-val" id="dash-stat-trips">0</div>
+                    <div class="dash-stat-cap" id="dash-stat-trips-cap">Active &amp; Upcoming</div>
                   </div>
-                </div>
-                <div class="dash-stat-box">
-                  <div class="dash-stat-top">
-                    <div class="dash-stat-icon dash-stat-icon-saffron" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                    </div>
-                    <div class="dash-stat-val" id="dash-stat-xp">0 XP</div>
+                  <span class="dash-stat-chevron" aria-hidden="true">›</span>
+                </button>
+
+                <button class="dash-stat-card" type="button" data-jump-section="achievements">
+                  <div class="dash-stat-icon dash-stat-icon-saffron" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
                   </div>
                   <div class="dash-stat-copy">
                     <div class="dash-stat-label">Total XP</div>
-                    <div class="dash-stat-cap" id="dash-stat-xp-cap">Earned from actions</div>
+                    <div class="dash-stat-val" id="dash-stat-xp">0 XP</div>
+                    <div class="dash-stat-cap" id="dash-stat-xp-cap">From Travel Actions</div>
                   </div>
-                </div>
-                <div class="dash-stat-box">
-                  <div class="dash-stat-top">
-                    <div class="dash-stat-icon dash-stat-icon-coral" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="7"></circle><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"></polyline></svg>
-                    </div>
-                    <div class="dash-stat-val" id="dash-stat-badges">0</div>
+                  <span class="dash-stat-chevron" aria-hidden="true">›</span>
+                </button>
+
+                <button class="dash-stat-card" type="button" data-jump-section="achievements">
+                  <div class="dash-stat-icon dash-stat-icon-coral" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="6"></circle><polyline points="8.5 14 7 22 12 19.5 17 22 15.5 14"></polyline></svg>
                   </div>
                   <div class="dash-stat-copy">
                     <div class="dash-stat-label">Badges Earned</div>
-                    <div class="dash-stat-cap" id="dash-stat-badges-cap">Of 6 unlocked</div>
+                    <div class="dash-stat-val" id="dash-stat-badges">0</div>
+                    <div class="dash-stat-cap" id="dash-stat-badges-cap">On Your Journey</div>
                   </div>
-                </div>
-              </div>
-              <blockquote class="dash-stats-quote">
-                <p>“Collect moments, not things.”</p>
-              </blockquote>
-            </div>
-          </section>
+                  <span class="dash-stat-chevron" aria-hidden="true">›</span>
+                </button>
 
-          <!-- Main Two-Column Workspace: Primary Planning Flow + Supporting Context -->
-          <div class="dash-workspace-grid">
-            <div class="dash-primary-col">
-              <div class="widget-card dash-continue-card" id="dash-continue-card">
+                <blockquote class="dash-quote-card">
+                  <span class="dash-quote-mark" aria-hidden="true">“</span>
+                  <p>Collect moments,<br>not things.”</p>
+                  <svg class="dash-quote-compass" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                    <circle cx="32" cy="32" r="24" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 3"/>
+                    <circle cx="32" cy="32" r="14" stroke="currentColor" stroke-width="1.2"/>
+                    <polygon points="32,10 36,28 54,32 36,36 32,54 28,36 10,32 28,28" fill="currentColor" opacity="0.22"/>
+                  </svg>
+                </blockquote>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 2: Adventure Banner Card + Your Progress -->
+          <div class="dash-row-mid">
+            <div class="dash-adventure-card" id="dash-continue-card">
+              <!-- Populated dynamically by js/planner.js -->
+            </div>
+
+            <div class="widget-card dash-progress-card">
+              <div class="dash-card-header">
+                <h2 class="dash-section-card-title">Your Progress</h2>
+                <button class="dash-link-btn" data-jump-section="achievements" type="button">Achievements →</button>
+              </div>
+              <div id="dash-progress-body" class="dash-progress-body">
                 <!-- Populated dynamically by js/planner.js -->
               </div>
+            </div>
+          </div>
 
-              <div class="widget-card">
-                <div class="dash-card-header">
-                  <h2 class="widget-title" style="margin-bottom: 0;">Upcoming Trips</h2>
-                  <button class="dash-link-btn" data-jump-section="my-trips" type="button">View All Trips →</button>
-                </div>
-                <div id="dash-upcoming-trips-list" class="dash-upcoming-list">
-                  <!-- Populated dynamically by js/planner.js -->
-                </div>
+          <!-- Row 3: Upcoming Trips + Quick Actions + Recent Activity -->
+          <div class="dash-row-bottom">
+            <div class="widget-card dash-panel-card">
+              <div class="dash-card-header">
+                <h2 class="dash-section-card-title">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#0f4c3a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                  <span>Upcoming Trips</span>
+                </h2>
+                <button class="dash-link-btn" data-jump-section="my-trips" type="button">View All Trips →</button>
               </div>
-
-              <div class="widget-card">
-                <div class="dash-card-header">
-                  <h2 class="widget-title" style="margin-bottom: 0;">Recommended Destinations</h2>
-                  <button class="dash-link-btn" data-jump-section="explore-india" type="button">See More →</button>
-                </div>
-                <div id="dash-recommended-grid" class="dash-recommended-grid">
-                  <!-- Populated dynamically by js/planner.js -->
-                </div>
+              <div id="dash-upcoming-trips-list" class="dash-upcoming-list">
+                <!-- Populated dynamically by js/planner.js -->
               </div>
             </div>
 
-            <div class="dash-secondary-col">
-              <div class="widget-card">
-                <div class="dash-card-header">
-                  <h2 class="widget-title" style="margin-bottom: 0;">Your Progress</h2>
-                  <button class="dash-link-btn" data-jump-section="achievements" type="button">Achievements →</button>
-                </div>
-                <div id="dash-progress-body" class="dash-progress-body">
-                  <!-- Populated dynamically by js/planner.js -->
-                </div>
+            <div class="widget-card dash-panel-card">
+              <div class="dash-card-header">
+                <h2 class="dash-section-card-title">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="#f59e0b" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                  <span>Quick Actions</span>
+                </h2>
               </div>
-
-              <div class="widget-card">
-                <h2 class="widget-title">Quick Actions</h2>
-                <div class="dash-quick-links-grid">
-                  <button class="dash-quick-tile" id="btn-dash-quick-plan" type="button">
-                    <span class="dash-tile-title">Plan a Trip</span>
-                    <span class="dash-tile-sub">Create blueprint</span>
-                  </button>
-                  <button class="dash-quick-tile" data-jump-section="explore-india" type="button">
-                    <span class="dash-tile-title">Explore India</span>
-                    <span class="dash-tile-sub">Browse places</span>
-                  </button>
-                  <button class="dash-quick-tile" data-jump-section="itinerary-builder" type="button">
-                    <span class="dash-tile-title">Itinerary</span>
-                    <span class="dash-tile-sub">Build daily plan</span>
-                  </button>
-                  <button class="dash-quick-tile" data-jump-section="bookings" type="button">
-                    <span class="dash-tile-title">Bookings</span>
-                    <span class="dash-tile-sub">Reference notes</span>
-                  </button>
-                  <button class="dash-quick-tile" data-jump-section="expenses" type="button">
-                    <span class="dash-tile-title">Expenses</span>
-                    <span class="dash-tile-sub">INR budget log</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="widget-card" id="dash-next-flight-card">
-                <div class="dash-card-header">
-                  <h2 class="widget-title" style="margin-bottom: 0;">Next Flight</h2>
-                  <button class="dash-link-btn" id="btn-dash-next-flight" type="button">View trip →</button>
-                </div>
-                <div id="dash-next-flight-body">
-                  <p style="font-size: 0.875rem; color: var(--color-text-secondary); margin: 0;">No upcoming flight booked yet. Search India-first fares in Bookings.</p>
-                </div>
-              </div>
-
-              <div class="widget-card">
-                <div class="dash-card-header">
-                  <h2 class="widget-title" style="margin-bottom: 0;">Recent Activity</h2>
-                  <button class="dash-link-btn" data-jump-section="my-trips" type="button">Trips →</button>
-                </div>
-                <ul id="dash-recent-activity-list" class="dash-activity-list">
-                  <!-- Populated dynamically by js/planner.js -->
-                </ul>
-              </div>
-
-              <div class="widget-card dash-tip-card" id="dash-travel-tip-card">
-                <div class="dash-card-header" style="margin-bottom: var(--space-xs);">
-                  <h2 class="widget-title" style="margin-bottom: 0;">Travel Tip</h2>
-                  <span class="dash-data-source-pill">Planning Note</span>
-                </div>
-                <p id="dash-travel-tip-text" style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.5; margin-bottom: var(--space-sm);">
-                  Keep estimated route costs separate from actual INR expenses as you finalize stops.
-                </p>
-                <button class="btn btn-secondary" id="btn-dash-tip-explore" type="button" style="min-height: 36px; padding: 6px 12px; font-size: 0.8125rem;">
-                  Explore More →
+              <div class="dash-quick-links-grid">
+                <button class="dash-quick-tile" id="btn-dash-quick-plan" type="button">
+                  <span class="dash-tile-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+                  </span>
+                  <span class="dash-tile-title">Plan a Trip</span>
+                  <span class="dash-tile-sub">Create a new plan →</span>
+                </button>
+                <button class="dash-quick-tile" data-jump-section="explore-india" type="button">
+                  <span class="dash-tile-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
+                  </span>
+                  <span class="dash-tile-title">Explore India</span>
+                  <span class="dash-tile-sub">Discover places →</span>
+                </button>
+                <button class="dash-quick-tile" data-jump-section="itinerary-builder" type="button">
+                  <span class="dash-tile-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                  </span>
+                  <span class="dash-tile-title">Itinerary</span>
+                  <span class="dash-tile-sub">Build daily plan →</span>
+                </button>
+                <button class="dash-quick-tile" data-jump-section="bookings" type="button">
+                  <span class="dash-tile-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17v-6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v6"/><path d="M4 9V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3"/><path d="M12 9V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3"/><line x1="2" y1="17" x2="22" y2="17"/><line x1="4" y1="17" x2="4" y2="20"/><line x1="20" y1="17" x2="20" y2="20"/></svg>
+                  </span>
+                  <span class="dash-tile-title">Bookings</span>
+                  <span class="dash-tile-sub">Hotels &amp; more →</span>
                 </button>
               </div>
+            </div>
+
+            <div class="widget-card dash-panel-card">
+              <div class="dash-card-header">
+                <h2 class="dash-section-card-title">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#0f4c3a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                  <span>Recent Activity</span>
+                </h2>
+                <button class="dash-link-btn" data-jump-section="my-trips" type="button">View All →</button>
+              </div>
+              <ul id="dash-recent-activity-list" class="dash-activity-list">
+                <!-- Populated dynamically by js/planner.js -->
+              </ul>
             </div>
           </div>
 
           <!-- Bottom Planning Call-to-Action Banner -->
           <div class="dash-cta-banner">
-            <div>
-              <h2 class="dash-cta-title">Dream it. Plan it. Live it.</h2>
-              <p class="dash-cta-sub">Your next India adventure awaits—start a private trip blueprint in seconds.</p>
+            <div class="dash-cta-copy">
+              <h2 class="dash-cta-script">Explore India. One trip at a time.</h2>
             </div>
-            <button class="btn btn-primary" id="btn-dash-cta-start" type="button">Start Planning →</button>
+            <svg class="dash-cta-flight-arc" viewBox="0 0 180 46" fill="none" aria-hidden="true">
+              <path d="M6 34 Q68 46 136 16" stroke="rgba(255,255,255,0.65)" stroke-width="1.6" stroke-dasharray="4 4"/>
+              <path d="M150 11 L135 14 L141 18 L143 24 Z" fill="#ffffff"/>
+            </svg>
+            <button class="btn btn-primary dash-cta-btn" id="btn-dash-cta-start" type="button">Start Planning →</button>
           </div>
         </section>
 
@@ -388,75 +396,51 @@
              SECTION 1: EXPLORE INDIA
              ========================================================================= -->
         <section id="section-explore-india" class="app-section" aria-labelledby="heading-explore-india">
-          <div class="section-header-row">
-            <div>
-              <span class="section-label">Indian Destination Discovery</span>
-              <h1 id="heading-explore-india" class="section-main-heading">Explore India</h1>
-              <p class="section-subtitle">
-                Find verified destinations across India, recommended seasons, travel durations, and start a trip in one click.
-              </p>
+          <div class="explore-hero-banner">
+            <svg class="explore-hero-sky-arc" viewBox="0 0 200 60" fill="none" aria-hidden="true">
+              <path d="M22 24 L8 20 L14 27 L12 34 Z" fill="#103728"/>
+              <path d="M24 27 Q62 42 96 18" stroke="#103728" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.55"/>
+              <path d="M118 18 Q122 14 126 18 Q130 15 134 18" stroke="#103728" stroke-width="1.4" opacity="0.55"/>
+              <path d="M148 12 Q151 9 154 12 Q157 9 160 12" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+              <path d="M164 24 Q167 21 170 24 Q173 21 176 24" stroke="#103728" stroke-width="1.2" opacity="0.45"/>
+            </svg>
+            <div class="explore-hero-top">
+              <div class="explore-hero-intro">
+                <span class="explore-hero-pill">Indian Destination Discovery</span>
+                <h1 id="heading-explore-india" class="explore-hero-heading">Explore India</h1>
+                <p class="section-subtitle">
+                  Find verified destinations across India, recommended seasons, travel durations, and start a trip in one click.
+                </p>
+              </div>
+              <div class="explore-hero-search-wrap">
+                <input type="text" id="discover-search-input" placeholder="Search state, city, or interest..." aria-label="Search destinations by state or city" class="search-input-pill">
+              </div>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center;">
-              <input type="text" id="discover-search-input" placeholder="Search state, city, or interest..." aria-label="Search destinations by state or city" class="search-input-pill">
+
+            <!-- Sub-Tabs: All Curated vs Saved -->
+            <div class="trips-section-tabs explore-tabs-pill-wrap ys-pill-tabs">
+              <button class="trip-filter-tab active" id="tab-discover-all" type="button">All Curated (1)</button>
+              <button class="trip-filter-tab" id="tab-discover-saved" type="button">Saved Destinations (<span id="saved-dest-count">0</span>)</button>
             </div>
           </div>
 
-          <!-- Sub-Tabs: All Curated vs Saved -->
-          <div class="trips-section-tabs">
-            <button class="trip-filter-tab active" id="tab-discover-all" type="button">All Curated (1)</button>
-            <button class="trip-filter-tab" id="tab-discover-saved" type="button">Saved Destinations (<span id="saved-dest-count">0</span>)</button>
-          </div>
-
-          <!-- Travel Vibe / Interest Chips + Category, Distance, Sort & Trip Target -->
-          <div class="explore-controls-bar" aria-label="Filter and sort destinations and places">
-            <div class="explore-vibe-chips" role="group" aria-label="Filter by travel interest or vibe">
-              <button class="explore-vibe-chip active" data-vibe="all" type="button" aria-pressed="true">All Vibes</button>
-              <button class="explore-vibe-chip" data-vibe="heritage" type="button" aria-pressed="false">Culture &amp; Heritage</button>
-              <button class="explore-vibe-chip" data-vibe="nature" type="button" aria-pressed="false">Nature &amp; Hills</button>
-              <button class="explore-vibe-chip" data-vibe="coastal" type="button" aria-pressed="false">Beaches &amp; Coast</button>
-              <button class="explore-vibe-chip" data-vibe="spiritual" type="button" aria-pressed="false">Spiritual &amp; Ghats</button>
-            </div>
-            <div class="explore-select-row">
-              <div class="explore-select-group">
-                <label class="explore-filter-label" for="explore-filter-category">Category</label>
-                <select id="explore-filter-category" class="modal-input explore-compact-select">
-                  <option value="all">All Categories</option>
-                  <option value="fort-palace">Forts &amp; Palaces</option>
-                  <option value="nature">Nature &amp; Viewpoints</option>
-                  <option value="beach-water">Beaches &amp; Backwaters</option>
-                  <option value="market-culture">Markets &amp; Ghats</option>
-                </select>
-              </div>
-              <div class="explore-select-group">
-                <label class="explore-filter-label" for="explore-filter-distance">Distance</label>
-                <select id="explore-filter-distance" class="modal-input explore-compact-select">
-                  <option value="all">Any Distance</option>
-                  <option value="5">Within 5 km (est.)</option>
-                  <option value="15">Within 15 km (est.)</option>
-                  <option value="16">15+ km (est.)</option>
-                </select>
-              </div>
-              <div class="explore-select-group">
-                <label class="explore-filter-label" for="explore-sort-select">Sort By</label>
-                <select id="explore-sort-select" class="modal-input explore-compact-select">
-                  <option value="recommended">Recommended</option>
-                  <option value="distance-asc">Nearest First (est.)</option>
-                  <option value="rating-desc">Highest Rated</option>
-                </select>
-              </div>
-              <div class="explore-select-group">
-                <label class="explore-filter-label" for="explore-target-trip">Active Trip</label>
-                <select id="explore-target-trip" class="modal-input explore-compact-select">
-                  <!-- Populated dynamically by js/planner.js -->
-                </select>
-              </div>
+          <!-- Region Filter Chips -->
+          <div class="explore-controls-bar" aria-label="Filter destinations by region">
+            <div class="explore-vibe-chips" id="explore-region-chips" role="group" aria-label="Filter by region">
+              <span class="explore-region-slider" id="explore-region-slider" aria-hidden="true"></span>
+              <button class="explore-vibe-chip active" data-region="all" type="button" aria-pressed="true">All</button>
+              <button class="explore-vibe-chip" data-region="north" type="button" aria-pressed="false">North Region</button>
+              <button class="explore-vibe-chip" data-region="east" type="button" aria-pressed="false">East Region</button>
+              <button class="explore-vibe-chip" data-region="west" type="button" aria-pressed="false">West Region</button>
+              <button class="explore-vibe-chip" data-region="south" type="button" aria-pressed="false">South Region</button>
+              <button class="explore-vibe-chip" data-region="central" type="button" aria-pressed="false">Central Region</button>
             </div>
           </div>
 
           <!-- Empty State for No Matching Destinations -->
           <div id="explore-dest-empty" class="empty-state-card" style="display: none;">
             <h3 class="empty-state-title">No matching destinations found</h3>
-            <p class="empty-state-desc">Try clearing your search or choosing another travel vibe to browse all India destinations.</p>
+            <p class="empty-state-desc">Try clearing your search or choosing another region to browse all India destinations.</p>
             <button class="btn btn-secondary" id="btn-reset-explore-filters" type="button">Reset Filters</button>
           </div>
 
@@ -475,47 +459,68 @@
           <div class="destinations-grid" id="discover-cards-grid">
             <article class="destination-card dest-card-rajasthan" data-dest-id="dest-rajasthan">
               <div class="dest-visual-header">
-                <span class="dest-badge-region">North India</span>
-                <span class="dest-duration-pill">Flexible Days • AI Ready</span>
+                <div class="dest-pill-group">
+                  <span class="dest-badge-region">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                    <span>West India</span>
+                  </span>
+                  <span class="dest-duration-pill">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm-1.2 14.2l-3.5-3.5 1.4-1.4 2.1 2.1 4.8-4.8 1.4 1.4z"/></svg>
+                    <span>AI Ready</span>
+                  </span>
+                </div>
+                <div class="dest-photo-dots" aria-hidden="true">
+                  <span class="is-active"></span><span></span><span></span><span></span>
+                </div>
               </div>
               <div class="dest-body">
                 <h3 class="dest-name">Jaipur</h3>
-                <div class="dest-state">Rajasthan • Best Season: Oct – Mar</div>
+                <div class="dest-state">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                  <span>Rajasthan • Best Season: Oct – Mar</span>
+                </div>
                 <p class="dest-description">
                   Hilltop forts, royal palaces, craft markets, and stepwells in the Pink City. Choose your duration and build a day-by-day Jaipur itinerary with Gemini AI.
                 </p>
-                <div style="display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap;">
-                  <button class="btn btn-primary btn-plan-from-dest" data-dest="Jaipur" data-theme="rajasthan" type="button" style="padding: 6px 14px; font-size: 0.8125rem; min-height: 36px;">Plan Trip Here</button>
-                  <button class="btn btn-secondary btn-save-dest" data-dest-id="dest-rajasthan" type="button" style="padding: 6px 14px; font-size: 0.8125rem; min-height: 36px;">Save Destination</button>
-                  <button class="btn btn-secondary btn-dest-details" data-dest-id="dest-rajasthan" type="button" style="padding: 6px 14px; font-size: 0.8125rem; min-height: 36px;">Details</button>
+                <div class="dest-actions-grid">
+                  <button class="btn btn-primary btn-plan-from-dest" data-dest="Jaipur" data-theme="rajasthan" type="button">Plan Trip Here →</button>
+                  <button class="btn btn-secondary btn-save-dest" data-dest-id="dest-rajasthan" type="button">Save Destination</button>
+                  <button class="btn btn-secondary btn-dest-details" data-dest-id="dest-rajasthan" type="button">Details →</button>
                 </div>
+                <svg class="dest-heritage-watermark" viewBox="0 0 140 160" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="chhatri-fade" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#c99f6d" stop-opacity="0.45"/>
+                      <stop offset="78%" stop-color="#c99f6d" stop-opacity="0.34"/>
+                      <stop offset="100%" stop-color="#c99f6d" stop-opacity="0.04"/>
+                    </linearGradient>
+                  </defs>
+                  <!-- Two flying birds -->
+                  <path d="M18 38 Q24 33 28 38 Q33 34 38 38 Q33 37 28 40 Q23 37 18 38 Z" fill="url(#chhatri-fade)"/>
+                  <path d="M52 24 Q56 20 60 24 Q64 20 68 24 Q64 23 60 25 Q56 23 52 24 Z" fill="url(#chhatri-fade)"/>
+                  <!-- Finial & Onion Dome -->
+                  <path d="M88 12 L90 24 L86 24 Z M88 22 C86 22 85 25 88 27 C91 25 90 22 88 22 Z" fill="url(#chhatri-fade)"/>
+                  <path d="M88 26 C73 35 64 49 62 62 L114 62 C112 49 103 35 88 26 Z" fill="url(#chhatri-fade)"/>
+                  <!-- Chhatri Eaves (Chhajja) & Upper Pavilion -->
+                  <path d="M54 62 L122 62 L126 67 L50 67 Z" fill="url(#chhatri-fade)"/>
+                  <path d="M62 67 L62 96 M76 67 L76 96 M100 67 L100 96 M114 67 L114 96" stroke="#c99f6d" stroke-opacity="0.42" stroke-width="3.5"/>
+                  <path d="M76 74 Q88 67 100 74 L100 96 L96 96 L96 79 Q88 73 80 79 L80 96 L76 96 Z" fill="url(#chhatri-fade)"/>
+                  <!-- Balcony Band & Lower Arches -->
+                  <rect x="46" y="96" width="84" height="6" rx="1" fill="url(#chhatri-fade)"/>
+                  <path d="M50 102 L126 102 L126 154 L116 154 L116 124 Q110 114 104 124 L104 154 L98 154 L98 122 Q88 110 78 122 L78 154 L72 154 L72 124 Q66 114 60 124 L60 154 L50 154 Z" fill="url(#chhatri-fade)"/>
+                </svg>
+                <svg class="dest-fort-watermark" viewBox="0 0 320 64" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="fort-fade" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#c99f6d" stop-opacity="0.02"/>
+                      <stop offset="35%" stop-color="#c99f6d" stop-opacity="0.22"/>
+                      <stop offset="100%" stop-color="#c99f6d" stop-opacity="0.34"/>
+                    </linearGradient>
+                  </defs>
+                  <path d="M0 64 L52 54 L96 44 L126 39 L136 33 L152 33 L156 26 L168 26 L172 32 L192 30 L196 22 L214 22 L218 28 L238 26 L244 16 L256 16 L262 24 L276 24 L282 14 C287 10 293 10 298 14 L304 20 L320 20 L320 64 Z" fill="url(#fort-fade)"/>
+                </svg>
               </div>
             </article>
-          </div>
-
-          <!-- Places Explorer & Synced Route Map -->
-          <div class="explore-places-shell" id="explore-places-shell">
-            <div class="explore-places-header">
-              <div>
-                <h2 class="itinerary-sub-heading">Explore Places &amp; Build Your Stops</h2>
-                <p class="itinerary-sub-caption">Filter places by vibe, category, or estimated distance and add them directly to your selected trip.</p>
-              </div>
-              <span class="dash-data-source-pill" id="explore-places-count-pill">0 Places</span>
-            </div>
-
-            <div class="explore-places-grid">
-              <!-- Places List (Full Width) -->
-              <div class="explore-places-col">
-                <div id="explore-places-list" class="explore-places-list" aria-live="polite">
-                  <!-- Populated dynamically by js/planner.js -->
-                </div>
-                <div id="explore-places-empty" class="empty-state-card" style="display: none; margin: 0;">
-                  <h3 class="empty-state-title">No places match these filters</h3>
-                  <p class="empty-state-desc">Adjust your search, category, or distance filter to see more stops.</p>
-                  <button class="btn btn-secondary" id="btn-reset-places-filters" type="button">Reset All Filters</button>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -523,33 +528,53 @@
              SECTION 2: MY TRIPS
              ========================================================================= -->
         <section id="section-my-trips" class="app-section" aria-labelledby="heading-my-trips">
-          <div class="section-header-row">
-            <div>
-              <span class="section-label">Traveler Workspace</span>
-              <h1 id="heading-my-trips" class="section-main-heading">My Trips</h1>
-              <p class="section-subtitle">
-                Your private travel blueprints. Trips are <strong>private by default</strong> and protected by Row Level Security.
-              </p>
+          <div class="my-trips-hero-banner">
+            <svg class="my-trips-sky-birds" viewBox="0 0 120 40" fill="none" aria-hidden="true">
+              <path d="M12 22 Q16 18 20 22 Q24 18 28 22" stroke="#103728" stroke-width="1.5" opacity="0.55"/>
+              <path d="M44 12 Q47 9 50 12 Q53 9 56 12" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+              <path d="M72 24 Q75 21 78 24 Q81 21 84 24" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+            </svg>
+            <div class="section-header-row my-trips-header-row">
+              <div class="my-trips-title-block">
+                <span class="my-trips-pill">Traveler Workspace</span>
+                <h1 id="heading-my-trips" class="my-trips-heading">My Trips</h1>
+                <p class="section-subtitle">
+                  Your private travel blueprints. Trips are <strong>private by default</strong> and protected by Row Level Security.
+                </p>
+              </div>
+              <div class="my-trips-header-controls">
+                <input type="text" id="trips-search-input" placeholder="Search trips or destinations..." aria-label="Search trips by name or destination" class="search-input-pill">
+                <button class="btn btn-primary my-trips-create-btn" id="btn-create-trip-main" type="button">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                  <span>Create New Trip</span>
+                </button>
+              </div>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <input type="text" id="trips-search-input" placeholder="Search trips or destinations..." aria-label="Search trips by name or destination" class="search-input-pill">
-              <button class="btn btn-primary" id="btn-create-trip-main" type="button">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                Create New Trip
+
+            <!-- Trip Status Filter Tabs -->
+            <div class="trips-section-tabs my-trips-tabs-row ys-pill-tabs" role="tablist" aria-label="Filter trips by status">
+              <button class="trip-filter-tab active" data-trip-filter="all" role="tab" aria-selected="true" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+                <span>All Trips (<span id="trips-count-all">0</span>)</span>
+              </button>
+              <button class="trip-filter-tab" data-trip-filter="upcoming" role="tab" aria-selected="false" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                <span>Upcoming (<span id="trips-count-upcoming">0</span>)</span>
+              </button>
+              <button class="trip-filter-tab" data-trip-filter="past" role="tab" aria-selected="false" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="m9 12 2 2 4-4"></path></svg>
+                <span>Past / Completed (<span id="trips-count-past">0</span>)</span>
+              </button>
+              <button class="trip-filter-tab" data-trip-filter="archived" role="tab" aria-selected="false" type="button">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>
+                <span>Archived (<span id="trips-count-archived">0</span>)</span>
               </button>
             </div>
           </div>
 
-          <!-- Trip Status Filter Tabs -->
-          <div class="trips-section-tabs" role="tablist" aria-label="Filter trips by status">
-            <button class="trip-filter-tab active" data-trip-filter="all" role="tab" aria-selected="true" type="button">All Trips (<span id="trips-count-all">0</span>)</button>
-            <button class="trip-filter-tab" data-trip-filter="upcoming" role="tab" aria-selected="false" type="button">Upcoming (<span id="trips-count-upcoming">0</span>)</button>
-            <button class="trip-filter-tab" data-trip-filter="past" role="tab" aria-selected="false" type="button">Past / Completed (<span id="trips-count-past">0</span>)</button>
-            <button class="trip-filter-tab" data-trip-filter="archived" role="tab" aria-selected="false" type="button">Archived (<span id="trips-count-archived">0</span>)</button>
-          </div>
-
-          <!-- Prototype Mode Notice Banner -->
-          <div class="sample-content-notice" id="trips-sample-notice">
+          <!-- Saved Trip Blueprints Notice Banner -->
+          <div class="sample-content-notice my-trips-notice-bar" id="trips-sample-notice">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1 14l-3.5-3.5 1.41-1.41L11 13.17l4.59-4.59L17 10l-6 6z"/></svg>
             <span><strong>Saved Trip Blueprints:</strong> Select any trip below to inspect its itinerary, booking notes, and expenses, or archive trips to preserve their financial history.</span>
           </div>
 
@@ -606,7 +631,7 @@
                 </div>
               </div>
 
-              <div class="trips-section-tabs" role="tablist" aria-label="Trip details tabs">
+              <div class="trips-section-tabs ys-pill-tabs" role="tablist" aria-label="Trip details tabs">
                 <button class="trip-filter-tab active" data-detail-tab="itinerary" role="tab" aria-selected="true" type="button">Itinerary</button>
                 <button class="trip-filter-tab" data-detail-tab="bookings" role="tab" aria-selected="false" type="button">Bookings</button>
                 <button class="trip-filter-tab" data-detail-tab="expenses" role="tab" aria-selected="false" type="button">Expenses</button>
@@ -639,49 +664,62 @@
              SECTION 3: ITINERARY BUILDER
              ========================================================================= -->
         <section id="section-itinerary-builder" class="app-section" aria-labelledby="heading-itinerary">
-          <!-- Trip Header -->
-          <div class="itinerary-trip-header">
-            <div class="itinerary-trip-header-main">
-              <button class="btn btn-secondary itinerary-back-btn" id="btn-itinerary-back" type="button" aria-label="Back to My Trips">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
-                <span>Back</span>
-              </button>
-              <div class="itinerary-trip-title-wrap">
-                <h1 id="heading-itinerary" class="itinerary-trip-title">
-                  <span id="itinerary-active-trip-name">Jaipur Itinerary Builder</span>
-                </h1>
-                <div class="itinerary-trip-meta-row" id="itinerary-trip-meta" aria-live="polite">
-                  <span id="itinerary-trip-subtitle">Select or create a trip to build your Jaipur itinerary.</span>
+          <!-- Scenic Hero Header + Progress Stepper -->
+          <div class="itinerary-hero-banner">
+            <svg class="itinerary-sky-birds" viewBox="0 0 120 40" fill="none" aria-hidden="true">
+              <path d="M12 22 Q16 18 20 22 Q24 18 28 22" stroke="#103728" stroke-width="1.5" opacity="0.55"/>
+              <path d="M44 12 Q47 9 50 12 Q53 9 56 12" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+              <path d="M72 24 Q75 21 78 24 Q81 21 84 24" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+            </svg>
+            <div class="itinerary-trip-header">
+              <div class="itinerary-trip-header-main">
+                <div class="itinerary-trip-title-wrap">
+                  <span class="itinerary-workspace-pill">Traveler Workspace</span>
+                  <h1 id="heading-itinerary" class="itinerary-trip-title">
+                    <span id="itinerary-active-trip-name">Itinerary Builder</span>
+                  </h1>
+                  <div class="itinerary-trip-meta-row" id="itinerary-trip-meta" aria-live="polite">
+                    <span id="itinerary-trip-subtitle">Plan your perfect trip with AI-powered suggestions, customize it your way.</span>
+                  </div>
+                  <span class="route-total-pill" id="itinerary-route-totals-pill" hidden style="margin-top:6px;display:inline-flex;"></span>
                 </div>
-                <span class="route-total-pill" id="itinerary-route-totals-pill" hidden style="margin-top:6px;display:inline-flex;"></span>
+              </div>
+              <div class="itinerary-trip-header-actions" style="position:relative;">
+                <button class="btn btn-secondary itinerary-back-btn" id="btn-itinerary-back" type="button" aria-label="Back to My Trips">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+                  <span>My Trips</span>
+                </button>
+                <button class="btn btn-secondary" id="btn-itinerary-download" type="button" disabled aria-haspopup="menu" aria-expanded="false" title="Generate and save an itinerary first">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                  <span>Download</span>
+                </button>
+                <button class="btn btn-primary" id="btn-itinerary-share" type="button" disabled aria-haspopup="dialog" aria-expanded="false" title="Generate and save an itinerary first">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
+                  <span>Share</span>
+                </button>
               </div>
             </div>
-            <div class="itinerary-trip-header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-              <button class="btn btn-secondary" id="btn-itinerary-share" type="button" disabled title="Generate and save an itinerary first">
-                Download / Share
-              </button>
-            </div>
-          </div>
 
-          <!-- Compact Supported Planning Progress -->
-          <nav class="itinerary-progress-bar" aria-label="Itinerary planning progress">
-            <ol class="itinerary-progress-list" id="itinerary-progress-list">
-              <li class="itinerary-progress-step is-done" data-step="trip">
-                <span class="progress-step-num" aria-hidden="true">1</span>
-                <span class="progress-step-label">Select Trip</span>
-              </li>
-              <li class="itinerary-progress-connector" aria-hidden="true"></li>
-              <li class="itinerary-progress-step is-active" data-step="build">
-                <span class="progress-step-num" aria-hidden="true">2</span>
-                <span class="progress-step-label">Build Itinerary</span>
-              </li>
-              <li class="itinerary-progress-connector" aria-hidden="true"></li>
-              <li class="itinerary-progress-step" data-step="map">
-                <span class="progress-step-num" aria-hidden="true">3</span>
-                <span class="progress-step-label">Map &amp; Route Preview</span>
-              </li>
-            </ol>
-          </nav>
+            <!-- Compact Supported Planning Progress -->
+            <nav class="itinerary-progress-bar" aria-label="Itinerary planning progress">
+              <ol class="itinerary-progress-list" id="itinerary-progress-list">
+                <li class="itinerary-progress-step is-done" data-step="trip">
+                  <span class="progress-step-num" aria-hidden="true">1</span>
+                  <span class="progress-step-label">Select Trip</span>
+                </li>
+                <li class="itinerary-progress-connector" aria-hidden="true"></li>
+                <li class="itinerary-progress-step is-active" data-step="build">
+                  <span class="progress-step-num" aria-hidden="true">2</span>
+                  <span class="progress-step-label">Build Itinerary</span>
+                </li>
+                <li class="itinerary-progress-connector" aria-hidden="true"></li>
+                <li class="itinerary-progress-step" data-step="map">
+                  <span class="progress-step-num" aria-hidden="true">3</span>
+                  <span class="progress-step-label">Map &amp; Route Preview</span>
+                </li>
+              </ol>
+            </nav>
+          </div>
 
           <!-- Main Two-Column Workspace -->
           <div class="itinerary-workspace-grid" id="itinerary-planner-shell">
@@ -712,18 +750,6 @@
 
                 <div id="itinerary-options-list" class="itinerary-options-list" aria-live="polite">
                   <!-- Populated dynamically by js/planner.js -->
-                </div>
-
-                <!-- Route Comparison (shown after itinerary is generated/restored) -->
-                <div id="itinerary-route-compare-section" class="route-compare-section" style="margin-top: var(--space-md);" hidden>
-                  <div class="route-compare-header">
-                    <h3 class="route-compare-heading">Route Comparison</h3>
-                    <span class="route-compare-note" id="itinerary-route-compare-note">Fallback estimates (no live traffic)</span>
-                  </div>
-                  <div id="itinerary-route-live" class="sr-only" role="status" aria-live="polite"></div>
-                  <div id="itinerary-route-compare-grid" class="route-compare-grid" role="radiogroup" aria-label="Route Comparison">
-                    <!-- Populated dynamically by js/planner.js -->
-                  </div>
                 </div>
 
                 <!-- Customise Mode Panel -->
@@ -764,16 +790,71 @@
                 </div>
               </div>
 
+              <!-- Popular Itineraries for Jaipur -->
+              <div class="widget-card itinerary-popular-card" id="itinerary-popular-templates-card">
+                <div class="dash-card-header" style="margin-bottom: 12px;">
+                  <h2 class="dash-section-card-title">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="#f59e0b" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+                    <span>Popular Itineraries for Jaipur</span>
+                  </h2>
+                  <button class="dash-link-btn" data-jump-section="explore-india" type="button">View All →</button>
+                </div>
+                <div class="itinerary-templates-grid">
+                  <article class="itinerary-template-card">
+                    <div class="itinerary-template-thumb" style="background-image: url('assets/destinations/jaipur-hero.webp');">
+                      <span class="itinerary-template-days">3 Days</span>
+                    </div>
+                    <h3 class="itinerary-template-title">Heritage Jaipur Circuit</h3>
+                    <div class="itinerary-template-meta">3 Days • ₹12,000/pp</div>
+                    <button type="button" class="itinerary-template-btn" data-template-pacing="balanced" data-template-budget="balanced" data-template-interests="Heritage,Forts">Use This Plan →</button>
+                  </article>
+                  <article class="itinerary-template-card">
+                    <div class="itinerary-template-thumb" style="background-image: url('assets/trips/amber-fort-banner.webp');">
+                      <span class="itinerary-template-days">4 Days</span>
+                    </div>
+                    <h3 class="itinerary-template-title">Royal Rajasthan Experience</h3>
+                    <div class="itinerary-template-meta">4 Days • ₹15,000/pp</div>
+                    <button type="button" class="itinerary-template-btn" data-template-pacing="balanced" data-template-budget="luxury" data-template-interests="Heritage,Markets">Use This Plan →</button>
+                  </article>
+                  <article class="itinerary-template-card">
+                    <div class="itinerary-template-thumb" style="background-image: url('assets/dashboard/hero-india-skyline.webp');">
+                      <span class="itinerary-template-days">5 Days</span>
+                    </div>
+                    <h3 class="itinerary-template-title">Jaipur &amp; Beyond</h3>
+                    <div class="itinerary-template-meta">5 Days • ₹18,000/pp</div>
+                    <button type="button" class="itinerary-template-btn" data-template-pacing="relaxed" data-template-budget="balanced" data-template-interests="Heritage,Food,Nature">Use This Plan →</button>
+                  </article>
+                </div>
+              </div>
+
               <!-- Jaipur Places Catalog -->
               <div class="widget-card itinerary-places-card" id="jaipur-places-catalog-card">
-                <div class="itinerary-saved-header">
-                  <div>
-                    <h2 class="itinerary-sub-heading">Jaipur Places</h2>
-                    <p class="itinerary-sub-caption">All Jaipur places in YatraSathi’s catalog. Select a card to view its description and location details.</p>
+                <div class="jaipur-catalog-top">
+                  <div class="jaipur-catalog-title-row">
+                    <div class="jaipur-catalog-heading-wrap">
+                      <h2 class="itinerary-sub-heading" style="margin:0;">Jaipur Places</h2>
+                      <span class="badge badge-teal jaipur-catalog-badge" id="jaipur-catalog-count">0</span>
+                    </div>
+                    <input type="search" id="jaipur-catalog-search" placeholder="Search places..." aria-label="Search Jaipur places">
                   </div>
+                  <p class="itinerary-sub-caption" style="margin:4px 0 0;">Filter or search Jaipur places, then select any card for photos, info, ratings, and reviews.</p>
+                </div>
+                <div class="jaipur-filter-chips" id="jaipur-catalog-filters" role="group" aria-label="Filter Jaipur places by category">
+                  <button type="button" class="explore-vibe-chip jaipur-chip active" data-jaipur-cat="all" aria-pressed="true">All</button>
+                  <button type="button" class="explore-vibe-chip jaipur-chip" data-jaipur-cat="Forts and Heritage" aria-pressed="false">Forts</button>
+                  <button type="button" class="explore-vibe-chip jaipur-chip" data-jaipur-cat="Museums and Culture" aria-pressed="false">Museums</button>
+                  <button type="button" class="explore-vibe-chip jaipur-chip" data-jaipur-cat="Temples and Spiritual Places" aria-pressed="false">Temples</button>
+                  <button type="button" class="explore-vibe-chip jaipur-chip" data-jaipur-cat="Gardens and Outdoor Attractions" aria-pressed="false">Gardens</button>
+                  <button type="button" class="explore-vibe-chip jaipur-chip" data-jaipur-cat="Markets and Shopping" aria-pressed="false">Markets</button>
+                  <button type="button" class="explore-vibe-chip jaipur-chip" data-jaipur-cat="Food and Cultural Experiences" aria-pressed="false">Food</button>
                 </div>
                 <div class="jaipur-places-grid" id="jaipur-catalog-grid" role="list" aria-label="Jaipur catalog places">
                   <!-- Populated dynamically by js/planner.js -->
+                </div>
+                <div id="jaipur-catalog-empty" class="empty-state-card" hidden style="margin-top: 10px;">
+                  <h3 class="empty-state-title">No matching Jaipur places</h3>
+                  <p class="empty-state-desc">Try another keyword or reset the category filter.</p>
+                  <button type="button" class="btn btn-secondary" id="btn-reset-jaipur-catalog">Reset filters</button>
                 </div>
               </div>
 
@@ -785,7 +866,6 @@
             <div class="itinerary-right-col">
               <div class="itinerary-map-panel">
                 <div class="map-mockup-canvas itinerary-svg-wrap" id="itinerary-map-canvas" aria-label="Interactive OpenStreetMap route preview for selected itinerary option">
-                  <div class="map-badge-overlay" id="itinerary-map-badge">Illustrative straight-line preview • Not road directions or verified travel times</div>
                   <div id="itinerary-leaflet-map" class="real-leaflet-map" role="region" aria-label="Interactive OpenStreetMap for itinerary stops"></div>
                   <div id="itinerary-map-fallback" class="map-fallback-state" aria-live="polite" style="display: none;">
                     <strong>Map Locations Unavailable</strong>
@@ -793,15 +873,42 @@
                   </div>
                 </div>
 
-                <!-- Selected Map Marker Place Details -->
-                <div id="map-place-detail-card" class="map-place-detail-card" aria-live="polite">
-                  <div class="place-detail-header">
-                    <span class="place-detail-badge" id="place-detail-order">Stop #1</span>
-                    <span class="place-detail-time" id="place-detail-time">—</span>
+                <!-- Route Comparison (shown after itinerary is generated/restored) -->
+                <div id="itinerary-route-compare-section" class="route-compare-section" style="margin-top: var(--space-md);" hidden>
+                  <div class="route-compare-header">
+                    <h3 class="route-compare-heading">Route Comparison</h3>
+                    <span class="route-compare-note" id="itinerary-route-compare-note">Fallback estimates (no live traffic)</span>
                   </div>
-                  <h3 class="place-detail-name" id="place-detail-name">Select a map marker</h3>
-                  <p class="place-detail-desc" id="place-detail-desc">Click or focus any numbered marker on the map to inspect verified stop order and details.</p>
+                  <div id="itinerary-route-live" class="sr-only" role="status" aria-live="polite"></div>
+                  <div id="itinerary-route-compare-grid" class="route-compare-grid" role="radiogroup" aria-label="Route Comparison">
+                    <!-- Populated dynamically by js/planner.js -->
+                  </div>
                 </div>
+              </div>
+
+              <!-- Trip Highlights Card -->
+              <div class="widget-card itinerary-highlights-card" id="itinerary-highlights-card">
+                <h2 class="dash-section-card-title" style="margin-bottom: 12px;">
+                  <span aria-hidden="true">💡</span>
+                  <span>Trip Highlights</span>
+                </h2>
+                <ul class="itinerary-highlights-list">
+                  <li>
+                    <span class="highlight-check" aria-hidden="true">✓</span>
+                    <span>Iconic landmarks &amp; cultural experiences</span>
+                  </li>
+                  <li>
+                    <span class="highlight-check" aria-hidden="true">✓</span>
+                    <span>Best food spots &amp; local markets</span>
+                  </li>
+                  <li>
+                    <span class="highlight-check" aria-hidden="true">✓</span>
+                    <span>Smart routes &amp; travel tips</span>
+                  </li>
+                </ul>
+                <svg class="itinerary-highlights-art" viewBox="0 0 120 120" fill="currentColor" aria-hidden="true">
+                  <path d="M60 12 C48 22 40 34 38 46 L82 46 C80 34 72 22 60 12 Z M30 48 L90 48 L90 54 L30 54 Z M38 54 L38 106 L50 106 L50 72 Q60 60 70 72 L70 106 L82 106 L82 54 Z"/>
+                </svg>
               </div>
             </div>
           </div>
@@ -1129,34 +1236,49 @@
              SECTION 8: PROFILE & SETTINGS
              ========================================================================= -->
         <section id="section-profile-settings" class="app-section" aria-labelledby="heading-profile">
-          <div class="section-header-row">
-            <div>
-              <span class="section-label">Account & Device Controls</span>
-              <h1 id="heading-profile" class="section-main-heading">Profile & Settings</h1>
+          <div class="profile-hero-banner">
+            <svg class="profile-sky-birds" viewBox="0 0 120 40" fill="none" aria-hidden="true">
+              <path d="M12 22 Q16 18 20 22 Q24 18 28 22" stroke="#103728" stroke-width="1.5" opacity="0.55"/>
+              <path d="M44 12 Q47 9 50 12 Q53 9 56 12" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+              <path d="M72 24 Q75 21 78 24 Q81 21 84 24" stroke="#103728" stroke-width="1.3" opacity="0.45"/>
+            </svg>
+            <div class="profile-hero-content">
+              <span class="profile-workspace-pill">Account &amp; Device Controls</span>
+              <h1 id="heading-profile" class="profile-hero-heading">Profile &amp; Settings</h1>
               <p class="section-subtitle">
-                Manage your travel preferences, offline cached snapshots, and active Better Auth session.
+                Manage your account, travel preferences, offline snapshots, and security settings.
               </p>
             </div>
           </div>
 
-          <div class="dashboard-grid">
+          <div class="profile-grid">
             <!-- Profile Settings Card -->
-            <div class="widget-card">
-              <h2 class="widget-title">Traveler Profile &amp; Preferences</h2>
-              <form id="form-profile-settings" novalidate>
-                <div class="modal-form-group">
-                  <label class="modal-label" for="profile-name">Display Name *</label>
-                  <input id="profile-name" type="text" value="Arnav Sharma" class="modal-input" required>
+            <div class="widget-card profile-card profile-card-main">
+              <div class="profile-card-head">
+                <span class="profile-card-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                </span>
+                <div>
+                  <h2 class="profile-card-title">Traveler Profile &amp; Preferences</h2>
+                  <p class="profile-card-sub">Update your personal details and travel preferences.</p>
                 </div>
-                <div class="modal-form-group">
-                  <label class="modal-label" for="profile-email">Email Address (Read-Only)</label>
-                  <input id="profile-email" type="email" value="arnav@example.com" class="modal-input" readonly>
+              </div>
+              <form id="form-profile-settings" novalidate>
+                <div class="profile-two-col">
+                  <div class="modal-form-group">
+                    <label class="modal-label" for="profile-name">Display Name *</label>
+                    <input id="profile-name" type="text" value="Arnav Sharma" class="modal-input" required>
+                  </div>
+                  <div class="modal-form-group">
+                    <label class="modal-label" for="profile-email">Email Address (Read-Only)</label>
+                    <input id="profile-email" type="email" value="arnav@example.com" class="modal-input profile-readonly-input" readonly>
+                  </div>
                 </div>
                 <div class="modal-form-group">
                   <label class="modal-label" for="profile-phone">Phone Number (Optional)</label>
                   <input id="profile-phone" type="tel" placeholder="e.g. +91 98765 43210" class="modal-input" autocomplete="tel">
                 </div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                <div class="profile-two-col">
                   <div class="modal-form-group">
                     <label class="modal-label" for="profile-pacing">Travel Pacing</label>
                     <select id="profile-pacing" class="modal-input">
@@ -1186,19 +1308,30 @@
                 </div>
                 <div class="modal-form-group">
                   <label class="modal-label" for="profile-currency">Currency (INR Only)</label>
-                  <input id="profile-currency" type="text" value="INR (₹) — Indian Rupees" class="modal-input" readonly>
+                  <input id="profile-currency" type="text" value="INR (₹) — Indian Rupees" class="modal-input profile-readonly-input" readonly>
                 </div>
                 <div id="profile-save-status" role="status" aria-live="polite" style="font-size: 0.8125rem; margin-bottom: 12px;"></div>
-                <button class="btn btn-primary" id="btn-save-profile" type="submit" style="width: 100%;">
-                  Save Profile Preferences
+                <button class="btn btn-primary profile-primary-cta" id="btn-save-profile" type="submit">
+                  Save Profile Preferences →
                 </button>
               </form>
+              <svg class="profile-card-watermark" viewBox="0 0 120 120" fill="currentColor" aria-hidden="true">
+                <path d="M60 12 C48 22 40 34 38 46 L82 46 C80 34 72 22 60 12 Z M30 48 L90 48 L90 54 L30 54 Z M38 54 L38 106 L50 106 L50 72 Q60 60 70 72 L70 106 L82 106 L82 54 Z"/>
+              </svg>
             </div>
 
             <!-- Security, Password & Offline Controls -->
-            <div style="display: flex; flex-direction: column; gap: var(--space-lg);">
-              <div class="widget-card">
-                <h2 class="widget-title">Password &amp; Session</h2>
+            <div class="profile-right-col">
+              <div class="widget-card profile-card">
+                <div class="profile-card-head">
+                  <span class="profile-card-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zM9 6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9V6zm3 11c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+                  </span>
+                  <div>
+                    <h2 class="profile-card-title">Password &amp; Session</h2>
+                    <p class="profile-card-sub">Keep your account secure.</p>
+                  </div>
+                </div>
                 <form id="form-change-password" novalidate>
                   <div class="modal-form-group">
                     <label class="modal-label" for="profile-new-password">New Password *</label>
@@ -1208,64 +1341,68 @@
                     <label class="modal-label" for="profile-confirm-password">Confirm New Password *</label>
                     <input id="profile-confirm-password" type="password" class="modal-input" placeholder="Re-enter new password" minlength="8" autocomplete="new-password">
                   </div>
-                  <div id="profile-password-status" role="status" aria-live="polite" style="font-size: 0.8125rem; margin-bottom: 12px;"></div>
-                  <div id="profile-verification-box" style="font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 12px; padding: 10px 12px; background: var(--color-surface-muted); border-radius: var(--radius-sm);">
-                    <div id="profile-verification-status">Checking email verification status...</div>
+                  <div id="profile-password-status" role="status" aria-live="polite" style="font-size: 0.8125rem; margin-bottom: 10px;"></div>
+                  <div id="profile-verification-box" class="profile-verification-warning" hidden>
+                    <span id="profile-verification-status">Your email is not verified yet.</span>
+                    <button class="btn btn-secondary" id="btn-resend-verification" type="button" style="min-height: 30px; padding: 4px 12px; font-size: 0.76rem;">
+                      Resend Verification
+                    </button>
                   </div>
-                  <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-                    <button class="btn btn-secondary" id="btn-change-password" type="submit" style="flex: 1;">
+                  <div class="profile-session-buttons">
+                    <button class="btn btn-primary profile-primary-cta" id="btn-change-password" type="submit">
                       Update Password
                     </button>
-                    <button class="btn btn-secondary" id="btn-link-google" type="button" style="flex: 1;">
-                      Link Google Account
-                    </button>
-                    <button class="btn btn-secondary" id="btn-sign-out" type="button" style="color: var(--color-state-error); border-color: var(--color-state-error);">
-                      Sign Out
-                    </button>
+                    <div class="profile-session-actions-row">
+                      <button class="btn btn-secondary" id="btn-link-google" type="button">
+                        Link Google Account
+                      </button>
+                      <button class="btn btn-secondary" id="btn-sign-out" type="button" style="color: var(--color-state-error); border-color: var(--color-state-error);">
+                        Sign Out
+                      </button>
+                    </div>
                   </div>
                 </form>
               </div>
 
               <!-- Offline Cache & Privacy Controls -->
-              <div class="widget-card">
-                <h2 class="widget-title">Offline &amp; Privacy Controls</h2>
-                <p style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.5; margin-bottom: 16px;">
-                  YatraSathi stores essential trip snapshots in your browser for read-only access while traveling without internet.
-                </p>
-
-                <div style="margin-bottom: 16px;">
-                  <button class="btn btn-secondary" id="btn-save-offline" type="button" style="width: 100%; margin-bottom: 8px;">
-                    📵 Save Active Trip Offline
-                  </button>
-                  <div id="offline-sync-status" style="font-size: 0.75rem; color: var(--color-text-muted);">
-                    Sync Status: Online • Click above to cache essentials for offline viewing.
+              <div class="widget-card profile-card">
+                <div class="profile-card-head">
+                  <span class="profile-card-icon" aria-hidden="true">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z"/></svg>
+                  </span>
+                  <div>
+                    <h2 class="profile-card-title">Offline &amp; Privacy Controls</h2>
+                    <p class="profile-card-sub">Manage your data and offline access.</p>
                   </div>
                 </div>
 
-                <div style="border-top: 1px solid var(--color-border-subtle); padding-top: 16px;">
-                  <button class="btn btn-secondary" id="btn-clear-cache" type="button" style="width: 100%;">
-                    🗑️ Clear Offline Data Cache
+                <div class="profile-offline-rows">
+                  <button class="profile-action-row-btn" id="btn-save-offline" type="button">
+                    <span class="profile-row-icon" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    </span>
+                    <span class="profile-row-copy">
+                      <strong>Save Active Trip Offline</strong>
+                      <span id="offline-sync-status">Access your trip without internet.</span>
+                    </span>
+                    <span class="profile-row-chevron" aria-hidden="true">›</span>
                   </button>
-                  <p style="font-size: 0.75rem; color: var(--color-text-muted); margin-top: 8px;">
-                    Purges all cached trip snapshots from browser storage. Cached data is also cleared automatically on sign out.
-                  </p>
-                </div>
-              </div>
 
-              <!-- Danger Zone: Delete Account -->
-              <div class="widget-card" style="border-color: rgba(185, 28, 28, 0.35);">
-                <h2 class="widget-title" style="color: var(--color-state-error);">Delete Account</h2>
-                <p style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.5; margin-bottom: 12px;">
-                  Permanently delete your YatraSathi account and all associated profile data, trips, itineraries, booking notes, expenses, saved destinations, and achievements. This action cannot be undone and immediately ends all active sessions.
-                </p>
-                <div class="modal-form-group">
-                  <label class="modal-label" for="delete-account-confirm-input">Type <strong>DELETE</strong> to confirm *</label>
-                  <input id="delete-account-confirm-input" type="text" class="modal-input" placeholder="Type DELETE" autocomplete="off">
+                  <button class="profile-action-row-btn" id="btn-clear-cache" type="button">
+                    <span class="profile-row-icon" aria-hidden="true">
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path></svg>
+                    </span>
+                    <span class="profile-row-copy">
+                      <strong>Clear Offline Data Cache</strong>
+                      <span>Free up space from cached data.</span>
+                    </span>
+                    <span class="profile-row-chevron" aria-hidden="true">›</span>
+                  </button>
+
+                  <button class="btn btn-destructive profile-delete-btn" id="btn-open-delete-account" type="button">
+                    Delete Account
+                  </button>
                 </div>
-                <div id="delete-account-status" role="status" aria-live="polite" style="font-size: 0.8125rem; margin-bottom: 12px;"></div>
-                <button class="btn btn-secondary" id="btn-delete-account" type="button" style="width: 100%; color: var(--color-state-error); border-color: var(--color-state-error);">
-                  Delete My Account Permanently
-                </button>
               </div>
             </div>
           </div>
@@ -1275,112 +1412,96 @@
              SECTION 9: TRIP REVIEWS & COMMUNITY FEED (POSTS, REELS, REVIEWS)
              ================================================================= -->
         <section id="section-trip-reviews" class="app-section" aria-labelledby="heading-trip-reviews">
-          <div class="section-header-row">
-            <div>
-              <span class="section-label">YatraSathi Community</span>
-              <h1 id="heading-trip-reviews" class="section-main-heading">Trip Reviews &amp; Travel Feed</h1>
-              <p class="section-subtitle">
+          <!-- Community Hero Header -->
+          <div class="reviews-hero-banner">
+            <svg class="reviews-hero-plane-arc" viewBox="0 0 180 76" fill="none" aria-hidden="true">
+              <path d="M8 58 C 42 18, 86 68, 134 26" stroke="#103728" stroke-width="1.6" stroke-dasharray="4 4" stroke-linecap="round" opacity="0.55"/>
+              <g class="reviews-plane-icon" transform="translate(138 10) rotate(-14)">
+                <path d="M22 4 L12 10 L15 17 L11 19 L7 13 L2 15 L1 18 L-1 18 L-1 14 L-5 14 L-5 12 L-2 11 L0 6 L-6 2 L-4 0 L4 4 L10 1 C14 -1 19 1 22 4 Z" fill="#103728"/>
+              </g>
+            </svg>
+            <div class="reviews-hero-content">
+              <span class="reviews-community-badge">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                YatraSathi Community
+              </span>
+              <h1 id="heading-trip-reviews" class="reviews-hero-title">
+                Trip Reviews &amp; <span class="reviews-highlight">TravelFeed</span>
+              </h1>
+              <p class="reviews-hero-subtitle">
                 Share travel posts, short reels, and trip or agent reviews on YatraSathi.
-                This is YatraSathi's own review system — reviews cannot be written to Google from our site.
+                This is your space to explore, get inspired, and help fellow travellers!
               </p>
             </div>
-            <span class="badge badge-teal" id="composer-draft-status" aria-live="polite">Ready</span>
           </div>
 
-          <div class="dashboard-grid">
-            <div style="display: flex; flex-direction: column; gap: var(--space-lg);">
-              <div class="widget-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-                  <h2 class="widget-title" id="review-form-heading" style="margin:0;">Create Post</h2>
-                  <div class="planning-mode-tabs" role="tablist" aria-label="Composer type" style="display:flex;gap:6px;">
-                    <button type="button" class="btn btn-primary ys-comp-tab" data-comp-type="post" role="tab" aria-selected="true" style="min-height:34px;padding:6px 14px;">Post</button>
-                    <button type="button" class="btn btn-secondary ys-comp-tab" data-comp-type="reel" role="tab" aria-selected="false" style="min-height:34px;padding:6px 14px;">Reel</button>
-                    <button type="button" class="btn btn-secondary ys-comp-tab" data-comp-type="review" role="tab" aria-selected="false" style="min-height:34px;padding:6px 14px;">Review</button>
-                  </div>
-                </div>
-
-                <form id="form-trip-review" novalidate>
-                  <input type="hidden" id="composer-type" value="post">
-
-                  <div id="composer-rating-group" class="modal-form-group" style="display:none;">
-                    <label class="modal-label" for="review-rating">Star Rating *</label>
-                    <div id="composer-stars" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;" role="group" aria-label="Star rating">
-                      <button type="button" class="btn btn-secondary ys-star-btn" data-star="1" style="min-height:34px;padding:4px 10px;">★ 1</button>
-                      <button type="button" class="btn btn-secondary ys-star-btn" data-star="2" style="min-height:34px;padding:4px 10px;">★ 2</button>
-                      <button type="button" class="btn btn-secondary ys-star-btn" data-star="3" style="min-height:34px;padding:4px 10px;">★ 3</button>
-                      <button type="button" class="btn btn-secondary ys-star-btn" data-star="4" style="min-height:34px;padding:4px 10px;">★ 4</button>
-                      <button type="button" class="btn btn-primary ys-star-btn" data-star="5" style="min-height:34px;padding:4px 10px;">★ 5</button>
-                    </div>
-                    <input type="hidden" id="review-rating" value="5">
-                  </div>
-
-                  <div class="modal-form-group">
-                    <label class="modal-label" for="review-body">Caption / Review *</label>
-                    <textarea id="review-body" class="modal-input" rows="4" placeholder="Share a travel moment, tip, or honest review..." maxlength="2000" required></textarea>
-                  </div>
-
-                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
-                    <div class="modal-form-group">
-                      <label class="modal-label" for="review-trip-select">Linked Trip</label>
-                      <select id="review-trip-select" class="modal-input">
-                        <option value="">No linked trip</option>
-                      </select>
-                    </div>
-                    <div class="modal-form-group" id="composer-agent-group" style="display:none;">
-                      <label class="modal-label" for="review-agent-select">Agent (Optional)</label>
-                      <select id="review-agent-select" class="modal-input">
-                        <option value="">No agent selected</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
-                    <div class="modal-form-group">
-                      <label class="modal-label" for="review-location">Location Tag</label>
-                      <input id="review-location" type="text" class="modal-input" placeholder="e.g. Jaipur, Rajasthan" maxlength="120">
-                    </div>
-                    <div class="modal-form-group">
-                      <label class="modal-label" for="composer-trip-tag">Trip Tag</label>
-                      <input id="composer-trip-tag" type="text" class="modal-input" placeholder="e.g. #HeritageWalk" maxlength="120">
-                    </div>
-                  </div>
-
-                  <div class="modal-form-group">
-                    <label class="modal-label" for="review-media-input" id="composer-media-label">Photos (JPG, PNG, WebP • Max 5 MB each, up to 10)</label>
-                    <input id="review-media-input" type="file" class="modal-input" accept="image/jpeg,image/png,image/webp" multiple>
-                    <p id="composer-media-hint" style="font-size:0.75rem;color:var(--color-text-muted);margin-top:6px;">
-                      Uploaded via signed R2 URLs. EXIF/GPS location metadata is automatically stripped from all images.
-                    </p>
-                    <div id="composer-media-previews" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;"></div>
-                  </div>
-
-                  <div id="review-form-status" role="status" aria-live="polite" style="font-size:0.8125rem;margin-bottom:10px;"></div>
-                  <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                    <button type="submit" id="btn-submit-review" class="btn btn-primary" style="flex:1;">Publish Post</button>
-                    <button type="button" id="btn-clear-draft" class="btn btn-secondary">Clear Draft</button>
-                  </div>
-                </form>
-              </div>
+          <!-- Community Feed Navigation Bar -->
+          <div class="reviews-nav-bar">
+            <div class="reviews-nav-brand">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <h2 class="reviews-nav-title">Community Feed</h2>
+              <span id="reviews-count-badge" class="reviews-count-text">0 Posts</span>
             </div>
 
-            <div class="widget-card">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-                <h2 class="widget-title" style="margin:0;">Community Feed</h2>
-                <span id="reviews-count-badge" class="badge badge-saffron">0 Posts</span>
-              </div>
-              <div id="reviews-feed-filters" role="tablist" aria-label="Feed filters" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
-                <button type="button" class="btn btn-primary ys-feed-filter" data-filter="latest" role="tab" aria-selected="true" style="min-height:32px;padding:4px 12px;font-size:0.82rem;">Latest</button>
-                <button type="button" class="btn btn-secondary ys-feed-filter" data-filter="photos" role="tab" aria-selected="false" style="min-height:32px;padding:4px 12px;font-size:0.82rem;">Photos</button>
-                <button type="button" class="btn btn-secondary ys-feed-filter" data-filter="reels" role="tab" aria-selected="false" style="min-height:32px;padding:4px 12px;font-size:0.82rem;">Reels</button>
-                <button type="button" class="btn btn-secondary ys-feed-filter" data-filter="reviews" role="tab" aria-selected="false" style="min-height:32px;padding:4px 12px;font-size:0.82rem;">Reviews</button>
-                <button type="button" class="btn btn-secondary ys-feed-filter" data-filter="agents" role="tab" aria-selected="false" style="min-height:32px;padding:4px 12px;font-size:0.82rem;">Agents</button>
-              </div>
-              <div id="trip-reviews-feed" style="display:flex;flex-direction:column;gap:16px;" aria-live="polite"></div>
-              <div id="feed-infinite-sentinel" style="display:flex;justify-content:center;padding:12px 0 0;">
-                <button type="button" id="btn-feed-load-more" class="btn btn-secondary" style="display:none;min-height:36px;">Load more posts</button>
-              </div>
+            <div class="reviews-nav-divider" aria-hidden="true"></div>
+
+            <div id="reviews-feed-filters" class="reviews-filter-list" role="tablist" aria-label="Feed filters">
+              <button type="button" class="reviews-filter-btn ys-feed-filter btn-primary" data-filter="latest" role="tab" aria-selected="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+                <span>Latest</span>
+              </button>
+              <button type="button" class="reviews-filter-btn ys-feed-filter btn-secondary" data-filter="photos" role="tab" aria-selected="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                <span>Photos</span>
+              </button>
+              <button type="button" class="reviews-filter-btn ys-feed-filter btn-secondary" data-filter="reels" role="tab" aria-selected="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+                <span>Reels</span>
+              </button>
+              <button type="button" class="reviews-filter-btn ys-feed-filter btn-secondary" data-filter="reviews" role="tab" aria-selected="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <span>Reviews</span>
+              </button>
+              <button type="button" class="reviews-filter-btn ys-feed-filter btn-secondary" data-filter="agents" role="tab" aria-selected="false">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span>Agents</span>
+              </button>
+            </div>
+
+            <button type="button" id="btn-open-post-composer" class="reviews-create-btn" aria-label="Create post">
+              <span class="reviews-create-plus" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              </span>
+              <span>Create Post</span>
+            </button>
+          </div>
+
+          <div class="ys-feed-card">
+            <div id="trip-reviews-feed" class="ys-feed-grid" aria-live="polite"></div>
+            <div id="feed-infinite-sentinel" style="display:flex;justify-content:center;padding:16px 0 0;">
+              <button type="button" id="btn-feed-load-more" class="btn btn-secondary" style="display:none;min-height:36px;">Load more posts</button>
             </div>
           </div>
+
+          <!-- Bottom Promotional Banner -->
+          <div class="reviews-cta-banner" aria-label="Start planning your next trip">
+            <div class="reviews-cta-left">
+              <svg class="reviews-cta-plane" width="90" height="36" viewBox="0 0 90 36" fill="none" aria-hidden="true">
+                <path d="M4 28 C 20 8, 36 32, 54 14" stroke="rgba(255,255,255,0.45)" stroke-width="1.5" stroke-dasharray="3 3" stroke-linecap="round"/>
+                <path d="M58 10 L76 4 L66 20 L62 14 Z" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round" fill="none"/>
+                <path d="M62 14 L76 4" stroke="#ffffff" stroke-width="1.4"/>
+              </svg>
+              <p class="reviews-cta-script">Explore. Share. Inspire.</p>
+            </div>
+            <button type="button" class="btn reviews-cta-btn" id="btn-reviews-start-planning" data-nav-target="itinerary-builder">
+              <span>Start Planning</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+
+          <button type="button" id="btn-open-post-composer-fab" class="ys-fab-floating" aria-label="Create post" title="Create post">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
         </section>
 
       </main>
@@ -1471,6 +1592,7 @@
           <input type="checkbox" id="new-trip-generate-itinerary" checked>
           <span>Generate day-by-day itinerary from selected destinations &amp; duration (estimated costs only)</span>
         </label>
+        <div id="new-trip-error" class="modal-form-error" role="alert" aria-live="polite" hidden style="margin-bottom: 10px; color: #b91c1c; background: rgba(220,38,38,0.08); border: 1px solid rgba(220,38,38,0.25); border-radius: 10px; padding: 8px 12px; font-size: 0.84rem; font-weight: 600;"></div>
         <button class="btn btn-primary" id="btn-submit-trip-form" type="submit" style="width: 100%; margin-top: 4px;">Create Trip Workspace</button>
       </form>
     </div>
@@ -1519,19 +1641,39 @@
 
   <!-- MODAL: JAIPUR PLACE DETAILS -->
   <div id="modal-jaipur-place-detail" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="jaipur-detail-name" aria-hidden="true">
-    <div class="modal-dialog">
+    <div class="modal-dialog jaipur-detail-dialog">
       <button class="modal-close-btn" id="btn-close-jaipur-detail" data-close-modal type="button" aria-label="Close place details">×</button>
-      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
+      <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding-right: 32px;">
         <span class="jaipur-place-card-cat" id="jaipur-detail-category">Category</span>
         <span class="ai-place-verified-pill is-ok" id="jaipur-detail-status">Verified Map Pin</span>
+        <span class="badge badge-saffron" id="jaipur-detail-rating-pill">★ 4.7</span>
       </div>
       <h2 id="jaipur-detail-name" style="font-size: 1.35rem; margin: 0 0 8px;">Place Name</h2>
+
+      <div id="jaipur-detail-gallery" class="jaipur-detail-gallery">
+        <img id="jaipur-detail-main-img" class="jaipur-detail-main-img" src="assets/destinations/jaipur-hero.webp" alt="Place preview">
+        <div id="jaipur-detail-thumbs" class="jaipur-detail-thumbs" role="group" aria-label="Place photos"></div>
+      </div>
+
       <p id="jaipur-detail-desc" style="font-size: 0.9rem; color: var(--color-text-secondary); line-height: 1.5; margin: 0 0 14px;"></p>
+
       <div class="jaipur-detail-meta-box">
+        <div><strong>Best Visit Time:</strong> <span id="jaipur-detail-time">—</span></div>
+        <div><strong>Typical Duration:</strong> <span id="jaipur-detail-duration">—</span></div>
+        <div><strong>Est. Entry / Spend:</strong> <span id="jaipur-detail-cost">—</span></div>
         <div><strong>Location:</strong> <span id="jaipur-detail-location">—</span></div>
         <div id="jaipur-detail-coords-row"><strong>Coordinates:</strong> <span id="jaipur-detail-coords">—</span></div>
         <div id="jaipur-detail-source-row" hidden><strong>Source:</strong> <span id="jaipur-detail-source">—</span></div>
       </div>
+
+      <div class="jaipur-detail-reviews" id="jaipur-detail-reviews-wrap">
+        <div class="jaipur-detail-reviews-header">
+          <h3 style="font-size: 0.95rem; font-weight: 800; margin: 0;">Traveler Reviews &amp; Highlights</h3>
+          <button type="button" class="btn btn-secondary" id="btn-write-review-from-jaipur-detail" style="min-height: 30px; padding: 4px 12px; font-size: 0.78rem;">Write a Review</button>
+        </div>
+        <div id="jaipur-detail-reviews-list" aria-live="polite"></div>
+      </div>
+
       <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px;">
         <button type="button" class="btn btn-primary" id="btn-add-from-jaipur-detail">Add to Customize Your Own</button>
         <button type="button" class="btn btn-secondary" id="btn-dismiss-jaipur-detail">Close</button>
@@ -1649,6 +1791,151 @@
     </div>
   </div>
 
+  <!-- MODAL: DELETE ACCOUNT CONFIRMATION -->
+  <div id="modal-delete-account" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-account-modal-title" aria-hidden="true">
+    <div class="modal-dialog">
+      <button class="modal-close-btn" data-close-modal type="button" aria-label="Close dialog">×</button>
+      <h2 id="delete-account-modal-title" style="font-size: 1.4rem; margin-bottom: 6px; color: var(--color-state-error);">Delete Account Permanently</h2>
+      <p style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.5; margin-bottom: 12px;">
+        This action is <strong>permanent</strong> and cannot be undone. Deleting your account immediately revokes all active sessions and removes:
+      </p>
+      <ul class="delete-account-consequences">
+        <li>All trips, itineraries, expenses, and shared trip links</li>
+        <li>All bookings and booking records</li>
+        <li>All personal trip notes and booking notes</li>
+        <li>All community posts, reels, reviews, comments, and uploaded media</li>
+        <li>All saved destinations, profile settings, and achievements</li>
+      </ul>
+
+      <form id="form-delete-account" novalidate>
+        <div id="delete-reauth-password-group" class="modal-form-group">
+          <label class="modal-label" for="delete-account-password">Current Password *</label>
+          <input id="delete-account-password" type="password" class="modal-input" placeholder="Enter your current password" autocomplete="current-password">
+        </div>
+
+        <div id="delete-reauth-google-group" class="modal-form-group" hidden>
+          <p style="font-size: 0.8125rem; color: var(--color-text-secondary); margin-bottom: 8px;">
+            This account uses Google sign-in. Complete a fresh Google sign-in to verify your identity before deletion.
+          </p>
+          <button class="btn btn-secondary" id="btn-delete-reauth-google" type="button" style="width: 100%;">
+            Re-authenticate with Google
+          </button>
+          <div id="delete-reauth-google-badge" class="delete-reauth-verified" hidden>
+            Google re-authentication verified ✓
+          </div>
+        </div>
+
+        <div class="modal-form-group">
+          <label class="modal-label" for="delete-account-confirm-input">Type <strong>DELETE</strong> to confirm *</label>
+          <input id="delete-account-confirm-input" type="text" class="modal-input" placeholder="Type DELETE" autocomplete="off">
+        </div>
+
+        <div id="delete-account-status" role="alert" aria-live="assertive" style="font-size: 0.8125rem; margin-bottom: 12px;"></div>
+
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button class="btn btn-secondary" data-close-modal type="button" style="flex: 1;">Cancel</button>
+          <button class="btn btn-destructive" id="btn-confirm-delete-account" type="submit" style="flex: 1;">
+            Delete Account
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE POST / REEL / REVIEW COMPOSER -->
+  <div id="modal-post-composer" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="review-form-heading" aria-hidden="true">
+    <div class="modal-dialog ys-composer-dialog">
+      <button class="modal-close-btn" id="btn-close-post-composer" type="button" aria-label="Close create post dialog">×</button>
+      <div class="ys-composer-header">
+        <div>
+          <h2 class="widget-title" id="review-form-heading" style="margin:0;">Create Post</h2>
+        </div>
+        <div class="ys-composer-header-right">
+          <span class="badge badge-teal" id="composer-draft-status" aria-live="polite">Ready</span>
+          <div class="planning-mode-tabs" role="tablist" aria-label="Composer type" style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-primary ys-comp-tab" data-comp-type="post" role="tab" aria-selected="true" style="min-height:34px;padding:6px 14px;">Post</button>
+            <button type="button" class="btn btn-secondary ys-comp-tab" data-comp-type="reel" role="tab" aria-selected="false" style="min-height:34px;padding:6px 14px;">Reel</button>
+            <button type="button" class="btn btn-secondary ys-comp-tab" data-comp-type="review" role="tab" aria-selected="false" style="min-height:34px;padding:6px 14px;">Review</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ys-composer-mobile-tabs" role="tablist" aria-label="Composer view">
+        <button type="button" class="btn btn-primary ys-comp-view-tab" data-comp-view="write" role="tab" aria-selected="true" style="flex:1;min-height:34px;padding:6px 12px;">Write</button>
+        <button type="button" class="btn btn-secondary ys-comp-view-tab" data-comp-view="preview" role="tab" aria-selected="false" style="flex:1;min-height:34px;padding:6px 12px;">Preview</button>
+      </div>
+
+      <div class="ys-composer-split" id="ys-composer-split" data-view="write">
+        <form id="form-trip-review" class="ys-composer-form-pane" novalidate>
+        <input type="hidden" id="composer-type" value="post">
+
+        <div id="composer-rating-group" class="modal-form-group" style="display:none;">
+          <label class="modal-label" for="review-rating">Star Rating *</label>
+          <div id="composer-stars" style="display:flex;gap:6px;align-items:center;margin-bottom:6px;flex-wrap:wrap;" role="group" aria-label="Star rating">
+            <button type="button" class="btn btn-secondary ys-star-btn" data-star="1" style="min-height:34px;padding:4px 10px;">★ 1</button>
+            <button type="button" class="btn btn-secondary ys-star-btn" data-star="2" style="min-height:34px;padding:4px 10px;">★ 2</button>
+            <button type="button" class="btn btn-secondary ys-star-btn" data-star="3" style="min-height:34px;padding:4px 10px;">★ 3</button>
+            <button type="button" class="btn btn-secondary ys-star-btn" data-star="4" style="min-height:34px;padding:4px 10px;">★ 4</button>
+            <button type="button" class="btn btn-primary ys-star-btn" data-star="5" style="min-height:34px;padding:4px 10px;">★ 5</button>
+          </div>
+          <input type="hidden" id="review-rating" value="5">
+        </div>
+
+        <div class="modal-form-group">
+          <label class="modal-label" for="review-body">Caption / Review *</label>
+          <textarea id="review-body" class="modal-input" rows="4" placeholder="Share a travel moment, tip, or honest review..." maxlength="2000" required></textarea>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+          <div class="modal-form-group">
+            <label class="modal-label" for="review-trip-select">Linked Trip</label>
+            <select id="review-trip-select" class="modal-input">
+              <option value="">No linked trip</option>
+            </select>
+          </div>
+          <div class="modal-form-group" id="composer-agent-group" style="display:none;">
+            <label class="modal-label" for="review-agent-select">Agent (Optional)</label>
+            <select id="review-agent-select" class="modal-input">
+              <option value="">No agent selected</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;">
+          <div class="modal-form-group">
+            <label class="modal-label" for="review-location">Location Tag</label>
+            <input id="review-location" type="text" class="modal-input" placeholder="e.g. Jaipur, Rajasthan" maxlength="120">
+          </div>
+          <div class="modal-form-group">
+            <label class="modal-label" for="composer-trip-tag">Trip Tag</label>
+            <input id="composer-trip-tag" type="text" class="modal-input" placeholder="e.g. #HeritageWalk" maxlength="120">
+          </div>
+        </div>
+
+        <div class="modal-form-group">
+          <label class="modal-label" for="review-media-input" id="composer-media-label">Photos (JPG, PNG, WebP • Max 5 MB each, up to 10)</label>
+          <input id="review-media-input" type="file" class="modal-input" accept="image/jpeg,image/png,image/webp" multiple>
+          <p id="composer-media-hint" style="font-size:0.75rem;color:var(--color-text-muted);margin-top:6px;">
+            Uploaded via signed R2 URLs. EXIF/GPS location metadata is automatically stripped from all images.
+          </p>
+          <div id="composer-media-previews" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;"></div>
+        </div>
+
+        <div id="review-form-status" role="status" aria-live="polite" style="font-size:0.8125rem;margin-bottom:10px;"></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="submit" id="btn-submit-review" class="btn btn-primary" style="flex:1;">Publish Post</button>
+          <button type="button" id="btn-clear-draft" class="btn btn-secondary">Clear Draft</button>
+        </div>
+      </form>
+
+        <aside id="ys-composer-preview-pane" class="ys-composer-preview-pane" aria-label="Live post preview">
+          <div class="ys-preview-label">Live Preview</div>
+          <div id="ys-composer-preview-card"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
   <!-- Accessible Toast Feedback Notice -->
   <div id="toast-notice" class="toast-notice" role="status" aria-live="polite">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-brand-saffron)" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
@@ -1658,6 +1945,7 @@
   <!-- Scripts: Local Leaflet + Planner Logic (Cloudflare Workers + Better Auth) -->
   <script src="assets/vendor/leaflet/leaflet.js"></script>
   <script src="js/personal-notes.js"></script>
+  <script src="shared/ui/search-bar.js"></script>
   <script src="js/planner.js"></script>
   <script type="module">
     (async () => {

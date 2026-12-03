@@ -1,14 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 116" fill="none" role="img" aria-label="YatraSathi — Raaste naye, saath apna">
-  <g transform="translate(4 4) scale(0.9)">
-    <circle cx="44" cy="25" r="10" fill="#0B3B24"/>
-    <circle cx="75" cy="18" r="10" fill="#EA8C00"/>
-    <path d="M12 50C26 41 40 43 52 43C65 43 82 32 98 22C80 35 67 46 53 51C57 63 72 69 68 85C65 97 46 104 30 110C42 100 52 90 50 78C48 66 36 59 27 55C22 52 16 51 12 50Z" fill="#0B3B24"/>
-    <path d="M64 48C78 43 92 35 106 26C95 40 89 52 91 66C93 82 79 97 60 109C72 96 77 83 73 71C69 60 58 55 64 48Z" fill="#0D8F81"/>
+  <g transform="translate(2 0) scale(0.95)">
+    <ellipse cx="56" cy="112" rx="20" ry="3.2" fill="#d9c6a5" opacity="0.55"/>
+    <path d="M90 28 C60 18 22 34 15 56 C10 72 26 78 46 72 C28 73 20 66 23 55 C28 38 58 23 88 30 Z" fill="#f59e0b"/>
+    <path d="M22 20 L24.2 26.8 L31 29 L24.2 31.2 L22 38 L19.8 31.2 L13 29 L19.8 26.8 Z" fill="#f59e0b"/>
+    <path d="M56 18 C35 18 20 33 20 53 C20 75 46 99 56 110 C66 99 92 75 92 53 C92 33 77 18 56 18 Z" fill="#0d4430"/>
+    <circle cx="56" cy="51" r="24" fill="#f7f4ec"/>
+    <path d="M35 61 L35 50 L38 47 L41 50 L41 61 Z M71 61 L71 50 L74 47 L77 50 L77 61 Z" fill="#0d4430"/>
+    <path d="M43 61 L43 45 L46 42 L49 45 L49 50 L63 50 L63 45 L66 42 L69 45 L69 61 Z" fill="#0d4430"/>
+    <path d="M56 33 L57 37 L55 37 Z M56 37 C50 40 48 45 48 50 L64 50 C64 45 62 40 56 37 Z" fill="#0d4430"/>
+    <path d="M53 61 L53 55 Q56 51 59 55 L59 61 Z" fill="#f7f4ec"/>
+    <path d="M33 60 Q56 56 79 60 C77 69 67 75 56 75 C45 75 35 69 33 60 Z" fill="#0d4430"/>
+    <path d="M42 92 C48 79 65 71 71 61 L63 60 C55 69 38 77 32 88 Z" fill="#f7f4ec"/>
+    <path d="M38 89 C45 78 60 70 67 61" stroke="#0d4430" stroke-width="1.6" stroke-dasharray="3.5 3" stroke-linecap="round"/>
+    <path d="M84 34 L94 25" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M107 14 L99 20 L102 27 L99 29 L95 23 L90 25 L89 28 L87 28 L87 24 L83 24 L83 22 L86 21 L88 16 L82 12 L84 10 L92 14 L98 11 C102 9 106 11 107 14 Z" fill="#0d4430"/>
   </g>
-  <text x="116" y="64" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="54" font-weight="800" letter-spacing="-1.5">
-    <tspan fill="#0B3B24">Yatra</tspan><tspan fill="#EA8C00">Sathi</tspan>
+  <text x="114" y="64" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5">
+    <tspan fill="#0d4430">Yatra</tspan><tspan fill="#f59e0b">Sathi</tspan>
   </text>
-  <line x1="120" y1="86" x2="176" y2="86" stroke="#0D8F81" stroke-width="1.5"/>
-  <text x="284" y="91" text-anchor="middle" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="16" font-style="italic" font-weight="600" fill="#0B3B24">Raaste naye, saath apna</text>
-  <line x1="392" y1="86" x2="448" y2="86" stroke="#0D8F81" stroke-width="1.5"/>
+  <path d="M114 82 Q232 68 386 78 Q242 74 114 82 Z" fill="#0d4430"/>
+  <line x1="176" y1="95" x2="206" y2="95" stroke="#0d4430" stroke-width="1.2" opacity="0.65"/>
+  <text x="296" y="99" text-anchor="middle" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif" font-size="14.5" font-style="italic" font-weight="600" fill="#0d4430">Raaste naye, saath apna.</text>
+  <line x1="386" y1="95" x2="416" y2="95" stroke="#0d4430" stroke-width="1.2" opacity="0.65"/>
 </svg>

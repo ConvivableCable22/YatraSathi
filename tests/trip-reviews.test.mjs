@@ -34,7 +34,7 @@ function extractCookieHeader(resp) {
 async function signUp(name, email, password) {
   const resp = await fetch(`${BASE_URL}/api/auth/sign-up/email`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
+    headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1' },
     body: JSON.stringify({ name, email, password })
   });
   assert.equal(resp.status, 200);
@@ -67,7 +67,7 @@ test('Private Trip Reviews: ownership, privacy, upload type/size validation, edi
     // 2. Reject video / unsupported MIME type
     const badMime = await fetch(`${BASE_URL}/api/workspace/reviews`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA },
       body: JSON.stringify({
         title: 'Video Attempt',
         rating: 5,
@@ -82,7 +82,7 @@ test('Private Trip Reviews: ownership, privacy, upload type/size validation, edi
     const bigB64 = 'A'.repeat(350 * 1024);
     const bigRes = await fetch(`${BASE_URL}/api/workspace/reviews`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA },
       body: JSON.stringify({
         title: 'Huge Photo',
         rating: 4,
@@ -97,7 +97,7 @@ test('Private Trip Reviews: ownership, privacy, upload type/size validation, edi
     const validPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
     const createRes = await fetch(`${BASE_URL}/api/workspace/reviews`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA },
       body: JSON.stringify({
         title: 'Amer Fort Morning',
         location: 'Jaipur, Rajasthan',
@@ -118,21 +118,21 @@ test('Private Trip Reviews: ownership, privacy, upload type/size validation, edi
 
     const patchB = await fetch(`${BASE_URL}/api/workspace/reviews/${encodeURIComponent(reviewId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookieB },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieB },
       body: JSON.stringify({ title: 'Tampered' })
     });
     assert.equal(patchB.status, 404);
 
     const delB = await fetch(`${BASE_URL}/api/workspace/reviews/${encodeURIComponent(reviewId)}`, {
       method: 'DELETE',
-      headers: { Origin: BASE_URL, Cookie: cookieB }
+      headers: { Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieB }
     });
     assert.equal(delB.status, 404);
 
     // 6. Owner A can edit and delete their review
     const patchA = await fetch(`${BASE_URL}/api/workspace/reviews/${encodeURIComponent(reviewId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA },
       body: JSON.stringify({ title: 'Amer Fort Updated', rating: 4 })
     });
     assert.equal(patchA.status, 200);
@@ -140,7 +140,7 @@ test('Private Trip Reviews: ownership, privacy, upload type/size validation, edi
 
     const delA = await fetch(`${BASE_URL}/api/workspace/reviews/${encodeURIComponent(reviewId)}`, {
       method: 'DELETE',
-      headers: { Origin: BASE_URL, Cookie: cookieA }
+      headers: { Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA }
     });
     assert.equal(delA.status, 200);
   } finally {

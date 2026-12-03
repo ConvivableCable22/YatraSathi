@@ -540,6 +540,12 @@
     const btnCompleteReset = document.getElementById('btn-complete-reset');
     const urlParams = new URLSearchParams(window.location.search);
     const resetTokenFromUrl = urlParams.get('resetToken');
+    if (urlParams.get('account') === 'deleted') {
+      showToast('Your account has been permanently deleted.');
+      urlParams.delete('account');
+      const nextQ = urlParams.toString();
+      window.history.replaceState({}, '', window.location.pathname + (nextQ ? `?${nextQ}` : '') + window.location.hash);
+    }
 
     const authErrorFromUrl = urlParams.get('error');
     if (authErrorFromUrl && authForm) {

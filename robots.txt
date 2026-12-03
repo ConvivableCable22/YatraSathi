@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /app.html
+Disallow: /admin.html
+Disallow: /agent.html
+Disallow: /share/
+
+Sitemap: https://yatrasathi.aceaj.workers.dev/sitemap.xml

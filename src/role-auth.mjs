@@ -128,9 +128,9 @@ export function checkCsrf(request, env) {
     return { ok: true };
   }
   const reqUrl = new URL(request.url);
-  const isDevHost = reqUrl.hostname === '127.0.0.1' && reqUrl.port === '8787';
+  const isDevHost = reqUrl.hostname === '127.0.0.1' || reqUrl.hostname === 'localhost';
   const prodOrigin = env?.APP_BASE_URL ? new URL(env.APP_BASE_URL).origin : '';
-  const allowedOrigin = isDevHost ? 'http://127.0.0.1:8787' : prodOrigin;
+  const allowedOrigin = isDevHost ? reqUrl.origin : prodOrigin;
 
   const origin = request.headers.get('Origin') || '';
   if (!origin || origin !== allowedOrigin) {

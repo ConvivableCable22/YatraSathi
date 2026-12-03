@@ -143,7 +143,7 @@ function withCors(response, corsOrigin) {
   headers.set('Access-Control-Allow-Origin', corsOrigin);
   headers.set('Access-Control-Allow-Credentials', 'true');
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, X-Yatra-CSRF');
   headers.set('Vary', 'Origin');
   return new Response(response.body, {
     status: response.status,

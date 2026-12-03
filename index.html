@@ -5,14 +5,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>YatraSathi — Raaste naye, saath apna | India Trip Planning SaaS</title>
   <meta name="description" content="YatraSathi brings Indian destination discovery, day-by-day itineraries, maps, personal booking records, and expense tracking into one private trip workspace.">
+  <link rel="canonical" href="https://yatrasathi.aceaj.workers.dev/">
+  <meta name="robots" content="index, follow">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="YatraSathi">
+  <meta property="og:title" content="YatraSathi — Plan your India trip, with everything in one place.">
+  <meta property="og:description" content="Discover destinations, build realistic day-by-day itineraries, and keep your travel plans, booking notes, and expenses organized.">
+  <meta property="og:url" content="https://yatrasathi.aceaj.workers.dev/">
+  <meta property="og:image" content="https://yatrasathi.aceaj.workers.dev/assets/destinations/jaipur-hero.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="YatraSathi — India Trip Planning Workspace">
+  <meta name="twitter:description" content="Discover destinations, build realistic day-by-day itineraries, and keep your travel plans, booking notes, and expenses organized.">
+  <meta name="twitter:image" content="https://yatrasathi.aceaj.workers.dev/assets/destinations/jaipur-hero.webp">
   <link rel="icon" type="image/svg+xml" href="assets/brand/yatrasathi-favicon.svg">
   <link rel="apple-touch-icon" href="assets/brand/yatrasathi-favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet"></noscript>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"YatraSathi","url":"https://yatrasathi.aceaj.workers.dev/","applicationCategory":"TravelApplication","operatingSystem":"Web","description":"India trip planning workspace with curated destinations, day-by-day itineraries, interactive maps, personal booking vault, and paise-accurate INR expense tracking."}</script>
+  <link rel="preload" as="image" href="assets/destinations/jaipur-hero.webp" type="image/webp" fetchpriority="high">
   <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/landing.css">
 </head>
-<body>
+<body class="landing-page">
   <!-- Accessible Skip Navigation Link -->
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
@@ -56,513 +72,316 @@
   </header>
 
   <main id="main-content">
-    <!-- Hero Section -->
-    <section class="hero-section" id="home">
-      <div class="container">
-        <div class="hero-grid">
-          <div class="hero-content">
-            <div class="tagline-badge">
-              <span class="dot"></span>
-              <span>India Travel Planning, Reimagined</span>
-            </div>
+    <!-- 1. Hero Section -->
+    <section class="lp-hero" id="home">
+      <div class="container lp-hero-inner">
+        <div class="lp-hero-content">
+          <h1 class="lp-hero-title">
+            Plan your India trip,
+            with <span class="lp-highlight">everything</span>
+            in one place.
+          </h1>
 
-            <h1 class="hero-title">
-              Plan your India trip, with <span class="highlight">everything</span> in one place.
-            </h1>
+          <p class="lp-hero-subtitle">
+            Discover destinations, build realistic day-by-day itineraries, and keep your travel plans, booking notes, and expenses organized.
+          </p>
 
-            <p class="hero-subtitle">
-              Discover destinations across India, build realistic day-by-day itineraries, and keep personal booking notes and trip expenses organized—whether you travel solo or with companions.
-            </p>
-
-            <div class="hero-cta-group">
-              <button class="btn btn-primary btn-open-auth" data-mode="signup" type="button">
-                Start Planning Free
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-              </button>
-              <a href="#destinations" class="btn btn-secondary">
-                Explore Destinations
-              </a>
-            </div>
-
-            <div class="hero-trust-bar">
-              <div class="trust-item">
-                <svg class="trust-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                <span>Private by Default</span>
-              </div>
-              <div class="trust-item">
-                <svg class="trust-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
-                <span>Paise-Accurate INR (₹)</span>
-              </div>
-              <div class="trust-item">
-                <svg class="trust-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                <span>Read-Only Offline View</span>
-              </div>
-            </div>
+          <div class="lp-hero-cta">
+            <button class="btn btn-primary lp-btn-saffron btn-open-auth" data-mode="signup" type="button">
+              <span>Start Planning Free →</span>
+            </button>
+            <a href="#destinations" class="btn lp-btn-ivory">
+              <span class="lp-play-icon" aria-hidden="true">▶</span>
+              <span>Explore Jaipur</span>
+            </a>
           </div>
 
-          <!-- Hero Illustrative Mockup Card -->
-          <div class="hero-mockup-wrapper">
-            <div class="hero-floating-sticker">
-              <span class="sticker sticker-coral">Organizer • Not a Booking Agent</span>
+          <div class="lp-hero-trust">
+            <span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              Private by Default
+            </span>
+            <span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 8h6M9 11h6M11 8c1.5 0 2.5 1 2.5 2.2S12.5 12.5 11 12.5H9l4 4.5"/></svg>
+              Paise-Accurate INR (₹)
+            </span>
+            <span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Offline Viewing
+            </span>
+          </div>
+        </div>
+
+        <!-- Floating Jaipur Preview Card -->
+        <div class="lp-hero-card-wrap">
+          <div class="lp-hero-preview-card" aria-label="Sample Jaipur Trip Preview">
+            <div class="lp-preview-top">
+              <span class="lp-preview-loc">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+                Jaipur, Rajasthan
+              </span>
+              <span class="lp-preview-tag">Popular</span>
             </div>
-
-            <div class="hero-mockup-card" aria-label="Sample Trip Preview Card">
-              <div class="mockup-header">
-                <div>
-                  <span class="sticker" style="margin-bottom: 6px;">Sample Plan</span>
-                  <div class="mockup-destination">Rajasthan Heritage Loop</div>
-                  <div class="mockup-dates">Jaipur & Jodhpur • 5 Days • 2 Travelers</div>
-                </div>
-                <div class="mockup-budget-badge">
-                  <div class="mockup-budget-num">₹42,500</div>
-                  <div class="mockup-budget-label">Trip Budget</div>
-                </div>
-              </div>
-
-              <div class="mockup-timeline">
-                <div class="timeline-row">
-                  <span class="timeline-time">09:30 AM</span>
-                  <span class="timeline-title">Amer Fort & Stepwell</span>
-                  <span class="timeline-est">Est. ₹1,200</span>
-                </div>
-                <div class="timeline-row accent-coral">
-                  <span class="timeline-time">01:30 PM</span>
-                  <span class="timeline-title">Traditional Thali at MI Road</span>
-                  <span class="timeline-est">Est. ₹950</span>
-                </div>
-                <div class="timeline-row accent-saffron">
-                  <span class="timeline-time">04:45 PM</span>
-                  <span class="timeline-title">Hawa Mahal Sunset Walk</span>
-                  <span class="timeline-est">Est. ₹400</span>
-                </div>
-              </div>
-
-              <div class="mockup-footer">
-                <div class="avatar-stack">
-                  <div class="avatar-chip" title="Owner (You)">A</div>
-                  <div class="avatar-chip" title="Collaborator">R</div>
-                  <div class="avatar-chip" title="Collaborator">M</div>
-                  <span style="margin-left: 10px; font-weight: 600;">Shared Trip</span>
-                </div>
-                <div class="mockup-status-pill">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                  <span>Saved Offline</span>
-                </div>
-              </div>
+            <img src="assets/trips/amber-fort-banner.webp" alt="Amber Fort in Jaipur, Rajasthan" class="lp-preview-img" width="1376" height="768" decoding="async" fetchpriority="high">
+            <div class="lp-preview-meta">
+              <span>📅 Dec 15 – Dec 20, 2027</span>
+              <span>👥 2 Travellers</span>
             </div>
-
-            <div class="hero-floating-badge">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-brand-teal)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-              <span>Personal Notes Vault</span>
-            </div>
+            <button type="button" class="lp-preview-link btn-open-auth" data-mode="signup">View Itinerary →</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Important Boundary Disclosure Banner -->
-    <aside class="boundary-banner" aria-label="Product Boundary Disclosure">
-      <div class="container">
-        <div class="boundary-banner-content">
-          <span class="boundary-badge">Important Notice</span>
-          <p>
-            <strong>YatraSathi organizes your travel plans.</strong> It does not make, confirm, pay for, change, or cancel external reservations. Personal booking records are private notes for reference.
-          </p>
-        </div>
+    <!-- 1. Important Notice / Disclaimer -->
+    <aside class="lp-notice-strip" aria-label="Product Boundary Disclosure">
+      <div class="container lp-notice-inner">
+        <span class="lp-notice-badge">Important Notice</span>
+        <p>
+          <strong>YatraSathi organizes your travel plans.</strong> It does not make, confirm, pay for, change, or cancel external reservations. Personal booking records are private notes for reference.
+        </p>
       </div>
     </aside>
 
-    <!-- How It Works Section -->
-    <section class="section-how-it-works" id="how-it-works">
+    <!-- 2. How It Works Section -->
+    <section class="lp-how-section" id="how-it-works">
       <div class="container">
-        <span class="section-label">Planning Workflow</span>
-        <h2 class="section-title">Turn scattered travel ideas into a clear plan.</h2>
-        <p class="section-desc">
-          No more hopping between spreadsheets, messaging apps, and email receipts. Here is how YatraSathi keeps your trip together from idea to return.
-        </p>
+        <div class="lp-section-line-head">
+          <span class="lp-line" aria-hidden="true"></span>
+          <h2>How It Works</h2>
+          <span class="lp-line" aria-hidden="true"></span>
+        </div>
 
-        <div class="steps-grid">
-          <article class="step-card">
-            <div class="step-number">01</div>
-            <h3 class="step-title">Discover & Save</h3>
-            <p class="step-desc">
-              Browse Indian destinations with transparent seasonal notes, regional highlights, and recommended visit lengths. Save your favorites with one click.
-            </p>
-            <div class="step-tag">
-              <span>Curated Indian Destinations</span>
+        <div class="lp-steps-row">
+          <article class="lp-step-item">
+            <div class="lp-step-circle" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <div>
+              <h3>1. Discover</h3>
+              <p>Explore amazing destinations</p>
             </div>
           </article>
-
-          <article class="step-card">
-            <div class="step-number">02</div>
-            <h3 class="step-title">Build Day by Day</h3>
-            <p class="step-desc">
-              Assemble daily itineraries with time blocks, durations, and activity notes. See estimated costs in ₹ to keep each day realistic and unhurried.
-            </p>
-            <div class="step-tag">
-              <span>Flexible Daily Itineraries</span>
+          <span class="lp-step-arrow" aria-hidden="true">→</span>
+          <article class="lp-step-item">
+            <div class="lp-step-circle" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </div>
+            <div>
+              <h3>2. Plan</h3>
+              <p>Create your perfect itinerary</p>
             </div>
           </article>
-
-          <article class="step-card">
-            <div class="step-number">03</div>
-            <h3 class="step-title">Track Records & Spending</h3>
-            <p class="step-desc">
-              Store personal flight/train PNRs and hotel references in one spot. Record actual expenses in ₹ and keep actual spending distinct from initial estimates.
-            </p>
-            <div class="step-tag">
-              <span>Estimates vs. Actual Expenses</span>
+          <span class="lp-step-arrow" aria-hidden="true">→</span>
+          <article class="lp-step-item">
+            <div class="lp-step-circle" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </div>
+            <div>
+              <h3>3. Organize</h3>
+              <p>Save and manage your trip</p>
             </div>
           </article>
-
-          <article class="step-card">
-            <div class="step-number">04</div>
-            <h3 class="step-title">Collaborate & Save Offline</h3>
-            <p class="step-desc">
-              Invite travel companions via secure, private links. Save your trip snapshot locally for reliable read-only access on trains or remote locations.
-            </p>
-            <div class="step-tag">
-              <span>Private & Offline-Ready</span>
+          <span class="lp-step-arrow" aria-hidden="true">→</span>
+          <article class="lp-step-item">
+            <div class="lp-step-circle" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+            </div>
+            <div>
+              <h3>4. Travel</h3>
+              <p>Make unforgettable memories</p>
             </div>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Features Section (Bento Grid) -->
-    <section class="section-features" id="features">
+    <!-- 3. Features Section -->
+    <section class="lp-features-section" id="features">
       <div class="container">
-        <span class="section-label">All-in-One Capabilities</span>
-        <h2 class="section-title">Built specifically for exploring India.</h2>
-        <p class="section-desc">
-          Every capability is focused on the practical realities of traveling across India—intermittent network coverage, shared planning, and transparent expenses.
-        </p>
+        <div class="lp-section-center-head">
+          <span class="lp-pill-label">All-in-One Capabilities</span>
+          <h2>Built specifically for exploring India.</h2>
+          <p>
+            Every tool is focused on practical Indian travel — intermittent network coverage, shared planning, and transparent INR expenses.
+          </p>
+        </div>
 
-        <div class="features-grid">
-          <!-- 1. Destination Discovery -->
-          <article class="feature-card feature-col-6">
-            <div class="feature-icon-box">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon></svg>
+        <div class="lp-features-grid">
+          <article class="lp-feature-card">
+            <div class="lp-feat-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
             </div>
-            <h3 class="feature-title">Indian Destination Discovery</h3>
-            <p class="feature-desc">
-              Explore diverse places across India with curated regional overviews, recommended days, and seasonal practicalities. Sourced transparently with editorial care.
-            </p>
-            <span class="feature-highlight-chip">Regional filters & seasonal guidance</span>
+            <h3>Day-by-Day Itinerary Builder</h3>
+            <p>Generate AI-assisted Jaipur plans or customize your own stop order with time slots, pacing, and estimated INR costs.</p>
           </article>
 
-          <!-- 2. Day-by-Day Itinerary -->
-          <article class="feature-card feature-col-6">
-            <div class="feature-icon-box accent-coral">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <article class="lp-feature-card">
+            <div class="lp-feat-icon is-saffron" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
             </div>
-            <h3 class="feature-title">Day-by-Day Itinerary Builder</h3>
-            <p class="feature-desc">
-              Organize your plans by day with custom time slots, estimated durations, and activity costs. Adjust your schedule easily without losing saved ideas.
-            </p>
-            <span class="feature-highlight-chip">Daily estimated cost totals</span>
+            <h3>Interactive Route Maps</h3>
+            <p>Preview scenic and fastest-direct route patterns on OpenStreetMap with clean list fallbacks when signal drops.</p>
           </article>
 
-          <!-- 3. Maps & Routes -->
-          <article class="feature-card feature-col-4">
-            <div class="feature-icon-box accent-saffron">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>
+          <article class="lp-feature-card">
+            <div class="lp-feat-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
             </div>
-            <h3 class="feature-title">Map & List Geography</h3>
-            <p class="feature-desc">
-              Review your stops on a map view when connected, with a clear list-based fallback if maps fail to load or connectivity drops.
-            </p>
-            <span class="feature-highlight-chip">Reliable list fallback</span>
+            <h3>Personal Booking Vault</h3>
+            <p>Keep flight/train PNRs, hotel notes, and activity references organized in one private place — organizer only, not an OTA.</p>
           </article>
 
-          <!-- 4. Personal Booking Records -->
-          <article class="feature-card feature-col-4">
-            <div class="feature-icon-box">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+          <article class="lp-feature-card">
+            <div class="lp-feat-icon is-saffron" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
             </div>
-            <h3 class="feature-title">Personal Booking Vault</h3>
-            <p class="feature-desc">
-              Keep external transport PNRs, hotel voucher details, and activity notes in one place for quick access during travel.
-            </p>
-            <div class="feature-booking-disclosure-note">
-              <strong>Reminder:</strong> Personal reference notes only. YatraSathi does not make or confirm bookings.
-            </div>
+            <h3>INR (₹) Expense Tracking</h3>
+            <p>Set trip budgets in Indian Rupees and track actual spending separately from estimated itinerary costs.</p>
           </article>
 
-          <!-- 5. Budget & Expense Tracking -->
-          <article class="feature-card feature-col-4">
-            <div class="feature-icon-box accent-coral">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="2" y1="10" x2="22" y2="10"></line></svg>
+          <article class="lp-feature-card">
+            <div class="lp-feat-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
             </div>
-            <h3 class="feature-title">Budget & Expense Tracking</h3>
-            <p class="feature-desc">
-              Set an overall budget in ₹ and log actual expenses by category (stay, food, transport, activities). Never confuses estimates with actual spending.
-            </p>
-            <span class="feature-highlight-chip">Paise-safe INR calculations</span>
+            <h3>Companion Collaboration</h3>
+            <p>Trips stay private by default with Row Level Security. Share plans with companions while keeping owner controls.</p>
           </article>
 
-          <!-- 6. Private Collaboration -->
-          <article class="feature-card feature-col-6">
-            <div class="feature-icon-box">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <article class="lp-feature-card">
+            <div class="lp-feat-icon is-saffron" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             </div>
-            <h3 class="feature-title">Private Companion Collaboration</h3>
-            <p class="feature-desc">
-              Trips remain strictly private by default. Trip owners can invite companions using secure one-time invitation links. Every shared expense entry displays its author clearly.
-            </p>
-            <span class="feature-highlight-chip">Owner access control & author tags</span>
-          </article>
-
-          <!-- 7. Offline Trip Viewing -->
-          <article class="feature-card feature-col-6">
-            <div class="feature-icon-box accent-saffron">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="1" y1="1" x2="23" y2="23"></line><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"></path><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"></path><path d="M10.71 5.05A16 16 0 0 1 22.58 9"></path><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"></path><path d="M8.53 16.11a6 6 0 0 1 6.95 0"></path><line x1="12" y1="20" x2="12.01" y2="20"></line></svg>
-            </div>
-            <h3 class="feature-title">Read-Only Offline Trip Viewing</h3>
-            <p class="feature-desc">
-              Save your trip essentials (itinerary, notes, booking references, and expense totals) to your device for reliable offline viewing on trains or remote locations.
-            </p>
-            <span class="feature-highlight-chip">Zero connectivity panic</span>
+            <h3>Read-Only Offline Viewing</h3>
+            <p>Save your active trip snapshot to your device so itineraries and booking notes remain accessible on trains or hills.</p>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- Destination Inspiration Section -->
-    <section class="section-destinations" id="destinations">
+    <!-- 4. Jaipur Destination Discovery + Coming Soon Destinations -->
+    <section class="lp-destinations-section" id="destinations">
       <div class="container">
-        <div class="destinations-header">
-          <div>
-            <span class="section-label">Curated Inspiration</span>
-            <h2 class="section-title">Discover iconic corners of India.</h2>
-            <p class="section-desc" style="margin-bottom: 0;">
-              Sample itineraries and curated highlights designed around realistic travel paces. Filter by region below.
+        <article class="lp-featured-card">
+          <div class="lp-featured-photo" style="background-image: url('assets/trips/amber-fort-banner.webp');" role="img" aria-label="Amber Fort in Jaipur, Rajasthan"></div>
+
+          <div class="lp-featured-copy">
+            <span class="lp-featured-pill">📍 Our Featured Destination</span>
+            <h2>Explore Jaipur</h2>
+            <p>
+              Experience the royal charm of Rajasthan — from majestic hilltop forts and astronomical observatories to vibrant craft markets.
             </p>
+            <button class="btn btn-primary lp-btn-forest btn-open-auth" data-mode="signup" type="button">
+              Plan Your Jaipur Trip →
+            </button>
           </div>
 
-          <!-- Region Filter Tabs -->
-          <div class="filter-tabs" role="tablist" aria-label="Destination Region Filters">
-            <button class="filter-tab active" data-filter="all" role="tab" aria-selected="true" type="button">All Regions</button>
-            <button class="filter-tab" data-filter="north" role="tab" aria-selected="false" type="button">North</button>
-            <button class="filter-tab" data-filter="south" role="tab" aria-selected="false" type="button">South</button>
-            <button class="filter-tab" data-filter="west" role="tab" aria-selected="false" type="button">West & Coast</button>
-            <button class="filter-tab" data-filter="east" role="tab" aria-selected="false" type="button">Heritage & Hills</button>
-          </div>
-        </div>
-
-        <!-- Destination Cards Grid -->
-        <div class="destinations-grid" id="destinations-grid">
-          <!-- Card 1: Jaipur & Rajasthan -->
-          <article class="destination-card dest-card-rajasthan" data-region="north">
-            <div class="dest-visual-header">
-              <span class="dest-badge-region">North India</span>
-              <span class="dest-duration-pill">4–5 Days Suggested</span>
+          <div class="lp-highlights-box">
+            <div class="lp-highlights-head">
+              <span aria-hidden="true">★</span>
+              <span>Highlights</span>
             </div>
-            <div class="dest-body">
-              <h3 class="dest-name">Jaipur & Amer</h3>
-              <div class="dest-state">Rajasthan</div>
-              <p class="dest-description">
-                Explore pink-terracotta facades, majestic hilltop forts, vibrant craft bazaars, and heritage astronomical observatories.
-              </p>
-              <div class="dest-highlights">
-                <span class="highlight-tag">Amer Fort</span>
-                <span class="highlight-tag">Hawa Mahal</span>
-                <span class="highlight-tag">Johari Bazaar</span>
-                <span class="highlight-tag">Nahargarh Sunset</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 2: Munnar & Alleppey -->
-          <article class="destination-card dest-card-kerala" data-region="south">
-            <div class="dest-visual-header">
-              <span class="dest-badge-region">South India</span>
-              <span class="dest-duration-pill">5–6 Days Suggested</span>
-            </div>
-            <div class="dest-body">
-              <h3 class="dest-name">Munnar & Alleppey</h3>
-              <div class="dest-state">Kerala</div>
-              <p class="dest-description">
-                Mist-covered tea gardens, cool mountain trails, and serene palm-lined backwater cruises along the canals.
-              </p>
-              <div class="dest-highlights">
-                <span class="highlight-tag">Tea Estates</span>
-                <span class="highlight-tag">Backwater Canals</span>
-                <span class="highlight-tag">Marari Beach</span>
-                <span class="highlight-tag">Kathakali</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 3: Leh & Nubra -->
-          <article class="destination-card dest-card-ladakh" data-region="north">
-            <div class="dest-visual-header">
-              <span class="dest-badge-region">High Altitude</span>
-              <span class="dest-duration-pill">6–7 Days Suggested</span>
-            </div>
-            <div class="dest-body">
-              <h3 class="dest-name">Leh & Nubra Valley</h3>
-              <div class="dest-state">Ladakh</div>
-              <p class="dest-description">
-                High mountain passes, Buddhist monasteries perched on cliffs, sand dunes under starry skies, and pristine alpine lakes.
-              </p>
-              <div class="dest-highlights">
-                <span class="highlight-tag">Pangong Tso</span>
-                <span class="highlight-tag">Khardung La</span>
-                <span class="highlight-tag">Thiksey Monastery</span>
-                <span class="highlight-tag">Diskit Dunes</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 4: Varanasi -->
-          <article class="destination-card dest-card-varanasi" data-region="east">
-            <div class="dest-visual-header">
-              <span class="dest-badge-region">Heritage & Spiritual</span>
-              <span class="dest-duration-pill">2–3 Days Suggested</span>
-            </div>
-            <div class="dest-body">
-              <h3 class="dest-name">Varanasi</h3>
-              <div class="dest-state">Uttar Pradesh</div>
-              <p class="dest-description">
-                Ancient river ghats along the Ganga, evening aarti ceremonies, labyrinthine heritage alleys, and legendary street food.
-              </p>
-              <div class="dest-highlights">
-                <span class="highlight-tag">Dashashwamedh Ghat</span>
-                <span class="highlight-tag">Assi Sunrise</span>
-                <span class="highlight-tag">Sarnath</span>
-                <span class="highlight-tag">Kashi Alleys</span>
-              </div>
-            </div>
-          </article>
-
-          <!-- Card 5: South Goa -->
-          <article class="destination-card dest-card-goa" data-region="west">
-            <div class="dest-visual-header">
-              <span class="dest-badge-region">Coastal West</span>
-              <span class="dest-duration-pill">4–5 Days Suggested</span>
-            </div>
-            <div class="dest-body">
-              <h3 class="dest-name">South Goa & Fontainhas</h3>
-              <div class="dest-state">Goa</div>
-              <p class="dest-description">
-                Quiet coconut-fringed shores, colorful Portuguese Latin quarters, spice plantations, and historic baroque churches.
-              </p>
-              <div class="dest-highlights">
-                <span class="highlight-tag">Palolem Beach</span>
-                <span class="highlight-tag">Fontainhas Walk</span>
-                <span class="highlight-tag">Spice Plantations</span>
-                <span class="highlight-tag">Cabo de Rama</span>
-              </div>
-            </div>
-          </article>
-        </div>
-
-        <p class="destinations-footnote">
-          *Note: Destination recommendations and highlighted activities are illustrative planning guides. Exact hours, entry tickets, and transit times should be checked locally.
-        </p>
-      </div>
-    </section>
-
-    <!-- About & Trust Information Section -->
-    <section class="section-about" id="about">
-      <div class="container">
-        <div class="about-grid">
-          <div>
-            <span class="section-label">Trust & Principles</span>
-            <h2 class="section-title">Why travelers trust YatraSathi with their journeys.</h2>
-            <p class="section-desc">
-              Trip planning tools often become cluttered or try to sell you sponsored bookings. YatraSathi is built with honest principles.
-            </p>
-
-            <div class="about-pillars">
-              <div class="pillar-item">
-                <div class="pillar-icon-wrapper">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                </div>
-                <div>
-                  <h3 class="pillar-title">Trips are Private by Default</h3>
-                  <p class="pillar-desc">
-                    Your itineraries, bookings, and expenses belong to you. We never make your trips public or sell your travel dates.
-                  </p>
-                </div>
-              </div>
-
-              <div class="pillar-item">
-                <div class="pillar-icon-wrapper">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
-                </div>
-                <div>
-                  <h3 class="pillar-title">Pure Integer Paise Calculations</h3>
-                  <p class="pillar-desc">
-                    Every budget and expense is calculated safely in Indian Rupees (₹) down to the exact paisa, preventing rounding errors.
-                  </p>
-                </div>
-              </div>
-
-              <div class="pillar-item">
-                <div class="pillar-icon-wrapper">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line></svg>
-                </div>
-                <div>
-                  <h3 class="pillar-title">Honest Boundary Disclosures</h3>
-                  <p class="pillar-desc">
-                    We clearly state that booking records are personal notes. We do not pretend to be an OTA or travel agent.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Trust Callout Card -->
-          <div class="trust-callout-card">
-            <h3 class="trust-callout-title">
-              <span>The YatraSathi Commitment</span>
-            </h3>
-            <p class="trust-callout-desc">
-              We focus on reducing travel anxiety so you can enjoy the journey (*Raaste naye, saath apna*).
-            </p>
-
-            <ul class="trust-bullets">
-              <li class="trust-bullet-item">
-                <svg class="trust-bullet-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span><strong>No fake urgency:</strong> We never push fake countdown timers or fabricated flight price spikes.</span>
-              </li>
-              <li class="trust-bullet-item">
-                <svg class="trust-bullet-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span><strong>Clear Estimates:</strong> Activity costs are labeled as estimates; recorded spending reflects your actual bills.</span>
-              </li>
-              <li class="trust-bullet-item">
-                <svg class="trust-bullet-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span><strong>Zero-Ad Clutter:</strong> Clean, mobile-friendly interface designed for clarity during travel.</span>
-              </li>
-              <li class="trust-bullet-item">
-                <svg class="trust-bullet-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                <span><strong>Offline Prepared:</strong> Saved essential details remain readable even when cell towers drop.</span>
-              </li>
+            <ul class="lp-highlights-grid">
+              <li><span class="lp-chk" aria-hidden="true">✓</span> Hawa Mahal</li>
+              <li><span class="lp-chk" aria-hidden="true">✓</span> Jantar Mantar</li>
+              <li><span class="lp-chk" aria-hidden="true">✓</span> Amer Fort</li>
+              <li><span class="lp-chk" aria-hidden="true">✓</span> Nahargarh Fort</li>
+              <li><span class="lp-chk" aria-hidden="true">✓</span> City Palace</li>
+              <li><span class="lp-chk" aria-hidden="true">✓</span> Jal Mahal</li>
             </ul>
           </div>
+
+          <svg class="lp-featured-watermark" viewBox="0 0 120 120" fill="currentColor" aria-hidden="true">
+            <path d="M60 12 C48 22 40 34 38 46 L82 46 C80 34 72 22 60 12 Z M30 48 L90 48 L90 54 L30 54 Z M38 54 L38 106 L50 106 L50 72 Q60 60 70 72 L70 106 L82 106 L82 54 Z"/>
+          </svg>
+        </article>
+
+        <!-- Coming Soon Destinations (Non-Selectable) -->
+        <div class="lp-coming-header">
+          <h2>More of India is coming.</h2>
+          <p>We're preparing more incredible destinations for your next journey.</p>
+        </div>
+
+        <div class="lp-coming-grid" aria-label="Upcoming Indian destinations">
+          <div class="lp-coming-card" aria-disabled="true" style="background-image: url('assets/landing/manali.webp');">
+            <span class="lp-coming-name">Manali</span>
+            <span class="lp-coming-badge">🔒 Coming Soon</span>
+          </div>
+          <div class="lp-coming-card" aria-disabled="true" style="background-image: url('assets/landing/kerala.webp');">
+            <span class="lp-coming-name">Kerala</span>
+            <span class="lp-coming-badge">🔒 Coming Soon</span>
+          </div>
+          <div class="lp-coming-card" aria-disabled="true" style="background-image: url('assets/landing/ladakh.webp');">
+            <span class="lp-coming-name">Ladakh</span>
+            <span class="lp-coming-badge">🔒 Coming Soon</span>
+          </div>
+          <div class="lp-coming-card" aria-disabled="true" style="background-image: url('assets/landing/goa.webp');">
+            <span class="lp-coming-name">Goa</span>
+            <span class="lp-coming-badge">🔒 Coming Soon</span>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Final Call to Action Section -->
-    <section class="section-cta" id="get-started">
-      <div class="container">
-        <div class="cta-box">
-          <h2>Ready to turn scattered ideas into your next great India trip?</h2>
-          <p>
-            Create your free account, pick your destination, and build an organized itinerary in minutes. No credit card required.
+    <!-- 5. Trust & Principles Section -->
+    <section class="lp-trust-section" id="about">
+      <div class="container lp-trust-grid">
+        <div>
+          <span class="lp-pill-label">Trust &amp; Principles</span>
+          <h2>Why travelers trust YatraSathi with their journeys.</h2>
+          <p class="lp-trust-lead">
+            Built around clarity and privacy — without sponsored booking clutter or fake urgency.
           </p>
-          <div class="cta-buttons">
-            <button class="btn btn-primary btn-open-auth" data-mode="signup" type="button">
-              Start Planning Free
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
-            </button>
-            <a href="#how-it-works" class="btn btn-outline-white">
-              See How It Works
-            </a>
+          <div class="lp-pillars">
+            <div class="lp-pillar">
+              <span class="lp-pillar-icon" aria-hidden="true">🔒</span>
+              <div>
+                <h3>Private by Default</h3>
+                <p>Your itineraries, booking notes, and budgets belong solely to you and are protected by Row Level Security.</p>
+              </div>
+            </div>
+            <div class="lp-pillar">
+              <span class="lp-pillar-icon" aria-hidden="true">₹</span>
+              <div>
+                <h3>Transparent INR Estimates</h3>
+                <p>Estimated activity costs are clearly separated from actual recorded spending — with zero hidden fees.</p>
+              </div>
+            </div>
+            <div class="lp-pillar">
+              <span class="lp-pillar-icon" aria-hidden="true">📋</span>
+              <div>
+                <h3>Honest Booking Disclosures</h3>
+                <p>YatraSathi is a planning organizer, not an OTA or carrier. Booking records are personal reference notes.</p>
+              </div>
+            </div>
           </div>
+        </div>
+
+        <div class="lp-commitment-card">
+          <h3>The YatraSathi Commitment</h3>
+          <p>Focused on reducing travel anxiety so you can enjoy the journey (<em>Raaste naye, saath apna</em>).</p>
+          <ul>
+            <li><span class="lp-chk" aria-hidden="true">✓</span> <strong>No fake urgency:</strong> Zero countdown timers or fabricated price spikes.</li>
+            <li><span class="lp-chk" aria-hidden="true">✓</span> <strong>Clear estimates:</strong> Illustrative route times and costs labeled honestly.</li>
+            <li><span class="lp-chk" aria-hidden="true">✓</span> <strong>Zero-ad clutter:</strong> Calm, mobile-first workspace designed for travel.</li>
+            <li><span class="lp-chk" aria-hidden="true">✓</span> <strong>Offline prepared:</strong> Saved trip essentials stay readable without signal.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. Final CTA Banner -->
+    <section class="lp-cta-section" id="get-started">
+      <div class="container">
+        <div class="lp-cta-banner">
+          <h2 class="lp-cta-script">Explore India. One trip at a time.</h2>
+          <svg class="lp-cta-arc" viewBox="0 0 180 46" fill="none" aria-hidden="true">
+            <path d="M6 34 Q68 46 136 16" stroke="rgba(255,255,255,0.65)" stroke-width="1.6" stroke-dasharray="4 4"/>
+            <path d="M150 11 L135 14 L141 18 L143 24 Z" fill="#ffffff"/>
+          </svg>
+          <button class="btn btn-primary lp-btn-saffron btn-open-auth" data-mode="signup" type="button">
+            Start Planning →
+          </button>
         </div>
       </div>
     </section>
@@ -577,7 +396,7 @@
             <img src="assets/brand/yatrasathi-wordmark-dark.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-img brand-wordmark-footer">
           </div>
           <p class="footer-brand-desc">
-            <em>Raaste naye, saath apna.</em> An India-focused travel planning workspace helping you discover destinations, organize itineraries, and keep bookings and spending together.
+            <em>Raaste naye, saath apna.</em> An India-focused travel planning workspace helping you discover Jaipur, organize itineraries, and keep bookings and spending together.
           </p>
         </div>
 
@@ -741,6 +560,6 @@
     <span id="toast-message">Message text</span>
   </div>
 
-  <script src="js/app.js"></script>
+  <script src="js/app.js" defer></script>
 </body>
 </html>

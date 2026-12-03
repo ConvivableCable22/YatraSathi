@@ -27,7 +27,7 @@ function sanitizeGeminiErrorMessage(msg) {
 }
 
 const MAX_TRANSIENT_RETRIES = 1;
-const GEMINI_TOTAL_BUDGET_MS = 8500;
+const GEMINI_TOTAL_BUDGET_MS = 14000;
 
 function parseRetryAfterMs(headerVal) {
   if (!headerVal) return 0;
@@ -427,17 +427,17 @@ export async function generateGeminiJaipurOptions({ selectedPlaceIds, durationDa
   };
 
   const systemPrompt = [
-    `Create TWO slightly different ${daysCount}-day Jaipur itineraries using ONLY place IDs from "places".`,
-    'option1: classic heritage-first morning pace with a clear title & 1-line summary.',
-    'option2: alternative relaxed/sunset & local-experience pace with a different stop order or day split, plus its own distinct title & 1-line summary.',
-    'Rules: option1 and option2 must differ in stop order or day grouping; use ONLY ids from places; return days 1..N; leave extra days empty; no coords or extra text.'
+    `Create TWO genuinely different ${daysCount}-day Jaipur itineraries using ONLY place IDs from "places".`,
+    'option1: Heritage-first morning pace (start early with forts/palaces, distinct title & 1-line summary).',
+    'option2: Relaxed sunset & local-experience pace (MUST reorder stops and/or split across days differently from option1, with its own distinct title & 1-line summary).',
+    'Rules: option1 and option2 MUST NOT have the same stop order or day grouping; use ONLY ids from places; return days 1..N; leave extra days empty; no coords or extra text.'
   ].join('\n');
 
   const parsed = await callGeminiJson(
     {
       promptText: `${systemPrompt}\n${JSON.stringify(promptPayload)}`,
       responseSchema: TWO_OPTION_SCHEMA,
-      temperature: 0.3,
+      temperature: 0.65,
       maxOutputTokens: 768,
       contextLabel: 'jaipur_two_options'
     },
@@ -518,8 +518,77 @@ export async function generateGeminiJaipurOptions({ selectedPlaceIds, durationDa
     };
   }
 
-  const option1 = validateOption(parsed.option1, 'option1', 'Option 1 / Route A — AI Balanced Plan');
-  const option2 = validateOption(parsed.option2, 'option2', 'Option 2 / Route B — AI Alternative Pace');
+  const option1 = validateOption(parsed.option1, 'option1', 'Option 1 / Route A — Heritage Morning Pace');
+  const option2 = validateOption(parsed.option2, 'option2', 'Option 2 / Route B — Relaxed Sunset & Local Pace');
+
+  const sig = opt => (opt.items || []).map(i => `${i.dayKey}:${i.placeId || i.title}`).join('|');
+  if (sig(option1) === sig(option2)) {
+    const realStops = (option2.items || []).filter(i => i.placeId !== null);
+    if (realStops.length >= 2) {
+      const reordered = realStops.slice().reverse();
+      const altTimes = ['11:00 AM', '01:30 PM', '04:00 PM', '06:00 PM', '07:30 PM'];
+      const rebuilt = [];
+      const perDay = Math.max(1, Math.ceil(reordered.length / daysCount));
+      let cursor = 0;
+      for (let d = 1; d <= daysCount; d++) {
+        const dayKey = `day-${d}`;
+        const slice = reordered.slice(cursor, cursor + perDay);
+        cursor += perDay;
+        if (slice.length > 0) {
+          slice.forEach((st, idx) => {
+            rebuilt.push({
+              ...st,
+              dayKey,
+              timeLabel: altTimes[idx % altTimes.length]
+            });
+          });
+        } else {
+          rebuilt.push({
+            placeId: null,
+            dayKey,
+            timeLabel: '10:00 AM',
+            durationLabel: 'Flexible',
+            title: 'Open Exploration Day — Jaipur',
+            location: 'Jaipur, Rajasthan',
+            notes: 'AI suggestion: open day for rest or adding your own custom stops.',
+            estimatedCostPaise: 0,
+            lat: null,
+            lng: null
+          });
+        }
+      }
+      option2.items = rebuilt;
+    } else if (realStops.length === 1 && daysCount >= 2) {
+      const targetDay = realStops[0].dayKey === 'day-1' ? 'day-2' : 'day-1';
+      const rebuilt = [];
+      for (let d = 1; d <= daysCount; d++) {
+        const dayKey = `day-${d}`;
+        if (dayKey === targetDay) {
+          rebuilt.push({ ...realStops[0], dayKey, timeLabel: '04:30 PM' });
+        } else {
+          rebuilt.push({
+            placeId: null,
+            dayKey,
+            timeLabel: '10:00 AM',
+            durationLabel: 'Flexible',
+            title: 'Open Exploration Day — Jaipur',
+            location: 'Jaipur, Rajasthan',
+            notes: 'AI suggestion: open day for rest or adding your own custom stops.',
+            estimatedCostPaise: 0,
+            lat: null,
+            lng: null
+          });
+        }
+      }
+      option2.items = rebuilt;
+    }
+    if (option2.title === option1.title) {
+      option2.title = 'Option 2 / Route B — Relaxed Sunset & Local Pace';
+    }
+    if (option2.summary === option1.summary) {
+      option2.summary = 'Alternative relaxed pace with reordered stops and late-afternoon highlights.';
+    }
+  }
 
   return {
     options: [option1, option2],

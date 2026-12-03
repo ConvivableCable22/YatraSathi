@@ -84,7 +84,7 @@ test('Integration: Flexible trip creation & state validation in wrangler dev + D
 
     const signupResp = await fetch(`${BASE_URL}/api/auth/sign-up/email`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1' },
       body: JSON.stringify({
         name: 'Flex Planner',
         email: `flex.${Date.now()}@example.com`,
@@ -97,7 +97,7 @@ test('Integration: Flexible trip creation & state validation in wrangler dev + D
     // 1. Reject cross-state destination mismatch
     const badResp = await fetch(`${BASE_URL}/api/workspace/trips`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookie },
       body: JSON.stringify({
         name: 'Invalid Mix',
         theme: 'rajasthan',
@@ -113,7 +113,7 @@ test('Integration: Flexible trip creation & state validation in wrangler dev + D
     // 2. Create Jaipur + Jodhpur for 3 days
     const r3 = await fetch(`${BASE_URL}/api/workspace/trips`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookie },
       body: JSON.stringify({
         name: 'Jaipur & Jodhpur 3D',
         theme: 'rajasthan',
@@ -133,7 +133,7 @@ test('Integration: Flexible trip creation & state validation in wrangler dev + D
     // 3. Create Kerala (Munnar + Alleppey) for 4 days
     const rKer = await fetch(`${BASE_URL}/api/workspace/trips`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, Cookie: cookie },
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookie },
       body: JSON.stringify({
         name: 'Kerala Hills & Backwaters',
         theme: 'kerala',

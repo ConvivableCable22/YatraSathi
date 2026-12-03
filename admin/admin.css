@@ -1,4 +1,4 @@
-/* YatraSathi Admin Portal — Token-Native Styles */
+/* YatraSathi Admin Portal — Forest Green & Warm Cream Redesign */
 
 .ya-guard-wrap[hidden],
 .app-shell[hidden] {
@@ -11,12 +11,64 @@
   align-items: center;
   justify-content: center;
   padding: var(--space-lg);
+  background: radial-gradient(circle at top right, rgba(15, 92, 67, 0.08), transparent 55%), #f7f4ec;
 }
 
 .ya-guard-card {
   width: min(480px, 100%);
-  border: 2px solid var(--color-brand-ink);
-  box-shadow: var(--shadow-sticker);
+  background: #ffffff;
+  border: 1px solid #e6e0d4;
+  border-radius: 22px;
+  box-shadow: 0 14px 38px rgba(16, 55, 40, 0.1);
+  padding: 28px;
+}
+
+/* Scenic Admin Section Header Banner */
+#ya-main-content .section-header-row {
+  position: relative;
+  margin: -24px -28px 22px;
+  padding: 26px 32px 24px;
+  background-color: #f7f4ec;
+  background-image:
+    linear-gradient(90deg, #f7f4ec 0%, #f7f4ec 42%, rgba(247, 244, 236, 0.9) 60%, rgba(247, 244, 236, 0.18) 86%, rgba(247, 244, 236, 0.04) 100%),
+    linear-gradient(180deg, rgba(247, 244, 236, 0.06) 0%, rgba(247, 244, 236, 0.02) 72%, #f7f4ec 100%),
+    url('../assets/dashboard/hero-india-skyline.webp');
+  background-position: right center;
+  background-size: cover;
+  border-bottom: 1px solid rgba(16, 55, 40, 0.07);
+}
+
+#ya-main-content .section-label {
+  background: #e1f0e6;
+  color: #103728;
+  border: 1px solid #cce3d4;
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+#ya-main-content .section-main-heading {
+  color: #103728;
+  letter-spacing: -0.02em;
+}
+
+.ya-logout-btn {
+  width: 100%;
+  min-height: 36px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #f4f1ea;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.ya-logout-btn:hover {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: #f59e0b;
+  color: #ffffff;
 }
 
 .section-badge-pill {
@@ -44,44 +96,57 @@
 }
 
 .ya-kpi-card {
-  background: var(--color-surface-card);
-  border: 1.5px solid var(--color-border-default);
-  box-shadow: var(--shadow-sm);
-  border-radius: var(--radius-lg);
-  padding: var(--space-md) var(--space-lg);
+  position: relative;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #e6e0d4;
+  box-shadow: 0 4px 16px rgba(16, 55, 40, 0.05);
+  border-radius: 18px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 6px;
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
+.ya-kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #103728 0%, #0f6b56 60%, #f59e0b 100%);
+  opacity: 0.85;
+}
+
 .ya-kpi-card:hover {
   transform: translateY(-2px);
-  border-color: var(--color-brand-ink);
-  box-shadow: var(--shadow-md);
+  border-color: #0f5c43;
+  box-shadow: 0 8px 24px rgba(16, 55, 40, 0.09);
 }
 
 .ya-kpi-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: 0.72rem;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--color-text-secondary);
+  letter-spacing: 0.05em;
+  color: #4b5d56;
 }
 
 .ya-kpi-value {
   font-family: var(--font-display);
   font-size: 1.75rem;
   font-weight: 800;
-  color: var(--color-brand-ink);
+  color: #103728;
 }
 
 .ya-chart-card {
-  background: var(--color-surface-card);
-  border: 2px solid var(--color-brand-ink);
-  box-shadow: var(--shadow-sticker);
-  border-radius: var(--radius-lg);
-  padding: var(--space-lg);
+  background: #ffffff;
+  border: 1px solid #e6e0d4;
+  box-shadow: 0 6px 24px rgba(16, 55, 40, 0.06);
+  border-radius: 20px;
+  padding: 22px 24px;
 }
 
 .ya-svg-chart {
@@ -165,9 +230,10 @@
 .ya-table-wrap {
   width: 100%;
   overflow-x: auto;
-  background: var(--color-surface-default);
-  border: 1.5px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
+  background: #ffffff;
+  border: 1px solid #e6e0d4;
+  border-radius: 18px;
+  box-shadow: 0 4px 16px rgba(16, 55, 40, 0.05);
 }
 
 .ya-table {
@@ -181,17 +247,21 @@
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--color-text-muted);
-  padding: 12px 14px;
-  border-bottom: 1.5px solid var(--color-border-subtle);
-  background: var(--color-surface-muted);
+  color: #4b5d56;
+  padding: 13px 16px;
+  border-bottom: 1px solid #e6e0d4;
+  background: #f7f4ec;
   white-space: nowrap;
 }
 
 .ya-table td {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--color-border-subtle);
+  padding: 13px 16px;
+  border-bottom: 1px solid #f0ece1;
   vertical-align: middle;
+}
+
+.ya-table tbody tr:hover td {
+  background: rgba(247, 244, 236, 0.55);
 }
 
 .ya-table tr:last-child td {
@@ -257,13 +327,20 @@
 }
 
 .ya-queue-card {
-  background: var(--color-surface-default);
-  border: 1.5px solid var(--color-border-subtle);
-  border-radius: var(--radius-lg);
-  padding: var(--space-md);
+  background: #ffffff;
+  border: 1px solid #e6e0d4;
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 4px 16px rgba(16, 55, 40, 0.05);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ya-queue-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(16, 55, 40, 0.09);
 }
 
 .ya-detail-grid {
@@ -343,5 +420,15 @@
   }
   .ya-queue-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  #ya-main-content .section-header-row {
+    margin: -16px -16px 18px;
+    padding: 20px 16px 18px;
+    background-image:
+      linear-gradient(180deg, rgba(247, 244, 236, 0.92) 0%, rgba(247, 244, 236, 0.86) 65%, #f7f4ec 100%),
+      url('../assets/dashboard/hero-india-skyline.webp');
   }
 }

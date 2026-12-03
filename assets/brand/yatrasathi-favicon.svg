@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
-  <rect width="120" height="120" rx="26" fill="#FBF8EE"/>
-  <g transform="translate(12 10) scale(0.82)">
-    <circle cx="44" cy="25" r="10" fill="#0B3B24"/>
-    <circle cx="75" cy="18" r="10" fill="#EA8C00"/>
-    <path d="M12 50C26 41 40 43 52 43C65 43 82 32 98 22C80 35 67 46 53 51C57 63 72 69 68 85C65 97 46 104 30 110C42 100 52 90 50 78C48 66 36 59 27 55C22 52 16 51 12 50Z" fill="#0B3B24"/>
-    <path d="M64 48C78 43 92 35 106 26C95 40 89 52 91 66C93 82 79 97 60 109C72 96 77 83 73 71C69 60 58 55 64 48Z" fill="#0D8F81"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="YatraSathi icon">
+  <path d="M48 15 C32 10 12 19 8 30 C6 39 14 42 25 39 C15 39 11 36 13 30 C16 21 32 13 47 16 Z" fill="#f59e0b"/>
+  <path d="M30 10 C19 10 11 18 11 29 C11 41 25 53 30 59 C35 53 49 41 49 29 C49 18 41 10 30 10 Z" fill="#0d4430"/>
+  <circle cx="30" cy="28" r="13" fill="#f7f4ec"/>
+  <path d="M22 33 L22 25 L24 23 L26 25 L26 27 L34 27 L34 25 L36 23 L38 25 L38 33 Z" fill="#0d4430"/>
+  <path d="M30 18 C27 20 26 23 26 26 L34 26 C34 23 33 20 30 18 Z" fill="#0d4430"/>
+  <path d="M22 50 C26 42 35 38 38 32 L34 32 C30 37 20 42 17 48 Z" fill="#f7f4ec"/>
+  <path d="M58 7 L53 11 L55 15 L53 16 L51 12 L48 13 L46 11 L49 9 L46 6 L47 5 L52 7 L55 5 C57 4 58 5 58 7 Z" fill="#0d4430"/>
 </svg>

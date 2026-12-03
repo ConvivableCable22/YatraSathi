@@ -152,7 +152,12 @@ async function handleAdminRequestInner(request, env) {
 
   // --- STEP 1: Overview (100% live D1 aggregates) ---
   if (path === '/api/admin/overview' && method === 'GET') {
-    const totalUsers = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM users WHERE role = ?`, ['user']);
+    const roleUsersCount = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM users WHERE role = ?`, ['user']);
+    const baOnlyUsersCount = await safeCount(
+      env.DB,
+      `SELECT COUNT(*) AS cnt FROM user bu WHERE NOT EXISTS (SELECT 1 FROM users u WHERE LOWER(u.email) = LOWER(bu.email))`
+    );
+    const totalUsers = roleUsersCount + baOnlyUsersCount;
     const totalAgents = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM users WHERE role = ?`, ['agent']);
     const pendingVerifications = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM agent_applications WHERE status = ?`, ['pending']);
     const activeSubscriptions = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM agent_subscriptions WHERE status IN ('active', 'trial')`);
@@ -233,6 +238,7 @@ async function handleAdminRequestInner(request, env) {
     const search = String(url.searchParams.get('search') || '').trim().toLowerCase();
     const role = String(url.searchParams.get('role') || 'all').trim();
     const status = String(url.searchParams.get('status') || 'all').trim();
+    const provider = String(url.searchParams.get('provider') || 'all').trim();
     const page = Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1);
     const limit = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get('limit') || '10', 10) || 10));
     const offset = (page - 1) * limit;
@@ -251,15 +257,59 @@ async function handleAdminRequestInner(request, env) {
       where.push(`status = ?`);
       params.push(status);
     }
+    if (provider && provider !== 'all') {
+      where.push(`auth_provider = ?`);
+      params.push(provider);
+    }
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
-    const countRow = await env.DB.prepare(`SELECT COUNT(*) AS cnt FROM users ${whereSql}`).bind(...params).first();
+    const unifiedUsersCte = `
+      WITH all_users AS (
+        SELECT
+          u.id,
+          u.email,
+          u.name,
+          u.role,
+          u.status,
+          u.status_reason,
+          u.email_verified,
+          u.created_at,
+          CASE
+            WHEN EXISTS (
+              SELECT 1 FROM user bu
+              JOIN account a ON a.userId = bu.id
+              WHERE LOWER(bu.email) = LOWER(u.email) AND a.providerId = 'google'
+            ) THEN 'google'
+            ELSE 'email'
+          END AS auth_provider
+        FROM users u
+        UNION ALL
+        SELECT
+          bu.id,
+          bu.email,
+          bu.name,
+          'user' AS role,
+          'active' AS status,
+          '' AS status_reason,
+          bu.emailVerified AS email_verified,
+          datetime(bu.createdAt / 1000, 'unixepoch') AS created_at,
+          CASE
+            WHEN EXISTS (SELECT 1 FROM account a WHERE a.userId = bu.id AND a.providerId = 'google') THEN 'google'
+            ELSE 'email'
+          END AS auth_provider
+        FROM user bu
+        WHERE NOT EXISTS (SELECT 1 FROM users u2 WHERE LOWER(u2.email) = LOWER(bu.email))
+      )
+    `;
+
+    const countRow = await env.DB.prepare(`${unifiedUsersCte} SELECT COUNT(*) AS cnt FROM all_users ${whereSql}`).bind(...params).first();
     const total = Number(countRow?.cnt || 0);
     const totalPages = Math.max(1, Math.ceil(total / limit));
 
     const listRes = await env.DB.prepare(
-      `SELECT id, email, name, role, status, status_reason, email_verified, created_at
-       FROM users ${whereSql}
+      `${unifiedUsersCte}
+       SELECT id, email, name, role, status, status_reason, email_verified, created_at, auth_provider
+       FROM all_users ${whereSql}
        ORDER BY created_at DESC
        LIMIT ? OFFSET ?`
     )
@@ -279,20 +329,43 @@ async function handleAdminRequestInner(request, env) {
   const userDetailMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
   if (userDetailMatch && method === 'GET') {
     const userId = decodeURIComponent(userDetailMatch[1]);
-    const user = await env.DB.prepare(
-      `SELECT id, email, name, role, status, status_reason, email_verified, created_at
+    let user = await env.DB.prepare(
+      `SELECT id, email, name, role, status, status_reason, email_verified, created_at,
+        CASE
+          WHEN EXISTS (
+            SELECT 1 FROM user bu JOIN account a ON a.userId = bu.id
+            WHERE LOWER(bu.email) = LOWER(users.email) AND a.providerId = 'google'
+          ) THEN 'google' ELSE 'email'
+        END AS auth_provider
        FROM users WHERE id = ?`
     )
       .bind(userId)
       .first();
+    if (!user) {
+      user = await env.DB.prepare(
+        `SELECT id, email, name, 'user' AS role, 'active' AS status, '' AS status_reason,
+          emailVerified AS email_verified, datetime(createdAt / 1000, 'unixepoch') AS created_at,
+          CASE WHEN EXISTS (SELECT 1 FROM account a WHERE a.userId = user.id AND a.providerId = 'google') THEN 'google' ELSE 'email' END AS auth_provider
+         FROM user WHERE id = ?`
+      )
+        .bind(userId)
+        .first()
+        .catch(() => null);
+    }
     if (!user) return json({ ok: false, code: 'NOT_FOUND', message: 'User not found.' }, 404);
 
-    const activeSessions = await safeCount(
+    const roleSessions = await safeCount(
       env.DB,
       `SELECT COUNT(*) AS cnt FROM sessions WHERE user_id = ? AND expires_at > ?`,
       [userId, Date.now()]
     );
-    const tripCount = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM trips WHERE owner_user_id = ?`, [userId]);
+    const baSessions = await safeCount(
+      env.DB,
+      `SELECT COUNT(*) AS cnt FROM session WHERE userId = ? AND expiresAt > ?`,
+      [userId, Date.now()]
+    );
+    const activeSessions = roleSessions + baSessions;
+    const tripCount = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM trips WHERE owner_id = ?`, [userId]);
     const bookingCount = await safeCount(env.DB, `SELECT COUNT(*) AS cnt FROM bookings WHERE owner_user_id = ?`, [userId]);
 
     let agentApplication = null;
@@ -391,10 +464,14 @@ async function handleAdminRequestInner(request, env) {
     const body = await request.json().catch(() => ({}));
     const reason = String(body.reason || 'Forced logout by admin').trim();
 
-    const target = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(userId).first();
+    let target = await env.DB.prepare(`SELECT id, email FROM users WHERE id = ?`).bind(userId).first();
+    if (!target) {
+      target = await env.DB.prepare(`SELECT id, email FROM user WHERE id = ?`).bind(userId).first().catch(() => null);
+    }
     if (!target) return json({ ok: false, code: 'NOT_FOUND', message: 'User not found.' }, 404);
 
-    await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId).run();
+    await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId).run().catch(() => {});
+    await env.DB.prepare(`DELETE FROM session WHERE userId = ?`).bind(userId).run().catch(() => {});
     await writeAuditLog(env, {
       actorId: auth.user.id,
       action: 'admin.user.force_logout',

@@ -4,9 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>YatraSathi Admin Portal</title>
-  <link rel="stylesheet" href="css/styles.css" />
-  <link rel="stylesheet" href="css/app.css" />
-  <link rel="stylesheet" href="admin/admin.css" />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/svg+xml" href="assets/brand/yatrasathi-favicon.svg" />
+  <link rel="stylesheet" href="css/styles.css?v=20261203" />
+  <link rel="stylesheet" href="css/app.css?v=20261203b" />
+  <link rel="stylesheet" href="admin/admin.css?v=20261203" />
 </head>
 <body class="app-body">
   <div id="admin-guard-screen" class="ya-guard-wrap" hidden>
@@ -26,16 +28,14 @@
 
     <aside class="app-sidebar" id="ya-sidebar" aria-label="Admin navigation">
       <div class="sidebar-header">
-        <a href="/index.html" class="brand-logo" title="Back to YatraSathi Home">
-          <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-sidebar">
+        <a href="/index.html" class="brand-logo sidebar-brand-stacked" title="Back to YatraSathi Home">
+          <img src="assets/brand/yatrasathi-mark.svg" alt="" class="sidebar-brand-mark" aria-hidden="true">
+          <span class="sidebar-brand-text">
+            <span class="sidebar-brand-wordmark">Yatra<span>Sathi</span></span>
+            <span class="sidebar-brand-tagline">Admin Console • D1 Live</span>
+          </span>
         </a>
         <button class="sidebar-close-btn" id="ya-sidebar-close-btn" type="button" aria-label="Close navigation sidebar">×</button>
-      </div>
-
-      <div class="sidebar-trip-context" title="Admin Console Status">
-        <div class="sidebar-context-label">Admin Console</div>
-        <div class="sidebar-context-title">Platform Operations</div>
-        <div class="sidebar-context-meta">Role-guarded • D1 Live</div>
       </div>
 
       <nav class="sidebar-nav" aria-label="Admin sections">
@@ -97,15 +97,22 @@
         </ul>
       </nav>
 
+      <div class="sidebar-skyline-art" aria-hidden="true">
+        <svg viewBox="0 0 244 108" fill="none" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax slice">
+          <path d="M0 108 L0 80 L14 80 L14 68 L22 60 L30 68 L30 80 L44 80 L44 64 L54 55 L64 64 L64 80 L76 80 L76 74 L92 74 L92 52 C92 38 112 28 112 28 C112 28 132 38 132 52 L132 74 L148 74 L148 64 L158 55 L168 64 L168 80 L184 80 L184 68 L194 60 L204 68 L204 80 L220 80 L220 70 L232 62 L244 70 L244 108 Z" fill="rgba(6, 24, 16, 0.55)"/>
+          <path d="M0 95 Q84 88 188 106 L0 108 Z" fill="#f59e0b"/>
+        </svg>
+      </div>
+
       <div class="sidebar-footer">
-        <div class="sidebar-user-chip" style="margin-bottom: 10px;">
-          <div class="sidebar-avatar" aria-hidden="true">A</div>
-          <div style="min-width:0;">
-            <div id="ya-admin-name" style="font-weight: 700; font-size: 0.875rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Admin</div>
-            <div id="ya-admin-email" style="font-size: 0.72rem; color: var(--color-text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">role: admin</div>
+        <div class="sidebar-user-card" style="margin-bottom: 10px;">
+          <div class="user-avatar" aria-hidden="true">A</div>
+          <div class="sidebar-user-info">
+            <div id="ya-admin-name" class="sidebar-user-name">Admin</div>
+            <div id="ya-admin-email" class="sidebar-user-role">role: admin</div>
           </div>
         </div>
-        <button type="button" class="btn btn-secondary" id="ya-logout-btn" style="min-height: 36px; width: 100%; font-size: 0.84rem;">Log Out</button>
+        <button type="button" class="btn ya-logout-btn" id="ya-logout-btn">Log Out</button>
       </div>
     </aside>
 
