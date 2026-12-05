@@ -8,7 +8,27 @@
  * - D1 persistence for posts (post/reel/review) and media
  */
 
-import { requireAuth, checkCsrf } from './role-auth.mjs';
+import { createAuth } from './auth.mjs';
+import { resolveRoleAuthSession, checkCsrf } from './role-auth.mjs';
+
+async function requireAuth(request, env) {
+  const roleSession = await resolveRoleAuthSession(request, env);
+  if (roleSession && roleSession.user) {
+    return { ok: true, user: roleSession.user, session: roleSession };
+  }
+  try {
+    const origin = new URL(request.url).origin;
+    const auth = createAuth(env, origin);
+    const sessionResult = await auth.api.getSession({ headers: request.headers });
+    if (sessionResult && sessionResult.user) {
+      return { ok: true, user: sessionResult.user, session: sessionResult.session || null };
+    }
+  } catch {}
+  return {
+    ok: false,
+    response: jsonResp({ ok: false, code: 'UNAUTHENTICATED', message: 'Authentication required.' }, 401),
+  };
+}
 
 const IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
@@ -680,6 +700,8 @@ export async function handleReviewsRequest(request, env) {
       post: {
         id: postId,
         userId: authCheck.user.id,
+        isOwner: true,
+        authorName: authCheck.user.name || 'Traveler',
         type,
         tripId,
         agentId,
@@ -691,6 +713,11 @@ export async function handleReviewsRequest(request, env) {
         tripTag,
         status: 'visible',
         createdAt: nowIso,
+        likeCount: 0,
+        commentCount: 0,
+        saveCount: 0,
+        likedByMe: false,
+        savedByMe: false,
         media: verifiedMedia.map(m => ({ ...m, url: `/api/reviews/media/${encodeURIComponent(m.r2Key)}` })),
       },
     }, 201);
@@ -721,7 +748,7 @@ export async function handleReviewsRequest(request, env) {
         `SELECT p.id, p.user_id, p.type, p.trip_id, p.agent_id, p.job_id, p.verified_trip,
                 p.agent_reply, p.agent_replied_at, p.caption, p.rating,
                 p.location_tag, p.trip_tag, p.status, p.created_at, p.updated_at,
-                COALESCE(u.name, 'Traveler') AS author_name,
+                COALESCE(u.name, bu.name, 'Traveler') AS author_name,
                 t.name AS trip_name,
                 ap.business_name AS agent_name,
                 (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS like_count,
@@ -731,6 +758,7 @@ export async function handleReviewsRequest(request, env) {
                 EXISTS(SELECT 1 FROM saves s WHERE s.post_id = p.id AND s.user_id = ?) AS saved_by_me
          FROM posts p
          LEFT JOIN users u ON u.id = p.user_id
+         LEFT JOIN user bu ON bu.id = p.user_id
          LEFT JOIN trips t ON t.id = p.trip_id
          LEFT JOIN agent_profiles ap ON ap.id = p.agent_id
          WHERE p.status = 'visible' ${whereExtra}
@@ -906,9 +934,10 @@ export async function handleReviewsRequest(request, env) {
     if (method === 'GET') {
       const rows = await db
         .prepare(
-          `SELECT c.id, c.post_id, c.user_id, c.body, c.created_at, COALESCE(u.name, 'Traveler') AS author_name
+          `SELECT c.id, c.post_id, c.user_id, c.body, c.created_at, COALESCE(u.name, bu.name, 'Traveler') AS author_name
            FROM comments c
            LEFT JOIN users u ON u.id = c.user_id
+           LEFT JOIN user bu ON bu.id = c.user_id
            WHERE c.post_id = ? AND c.status = 'visible'
            ORDER BY c.created_at ASC
            LIMIT 100`

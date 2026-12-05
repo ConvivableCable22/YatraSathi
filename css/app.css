@@ -5746,21 +5746,222 @@ html:has(body.app-body)::-webkit-scrollbar,
 .ys-author-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ys-author-avatar {
-  width: 34px;
-  height: 34px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: var(--color-brand-teal);
+  background: #0d684c;
   color: #ffffff;
-  font-size: 0.78rem;
+  font-size: 0.95rem;
   font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-shadow: 0 0 0 4px rgba(167, 243, 208, 0.45);
+}
+
+.trip-review-card.ys-community-card {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 22px 16px;
+  border: 1px solid rgba(16, 55, 40, 0.1);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcf9 100%);
+  box-shadow: 0 10px 28px rgba(16, 55, 40, 0.06);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.trip-review-card.ys-community-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 34px rgba(16, 55, 40, 0.1);
+}
+
+.ys-post-card-bg {
+  position: absolute;
+  right: 0;
+  bottom: 52px;
+  width: 245px;
+  height: 150px;
+  pointer-events: none;
+  opacity: 0.34;
+  z-index: 0;
+}
+
+.ys-post-card-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ys-post-author-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #102a20;
+  line-height: 1.25;
+}
+
+.ys-post-date-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 0.82rem;
+  color: #52675d;
+  font-weight: 500;
+}
+
+.ys-post-menu-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.ys-post-menu-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(16, 55, 40, 0.12);
+  background: #ffffff;
+  color: #2f4b3e;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(16, 55, 40, 0.06);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.ys-post-menu-btn:hover {
+  background: #f0f7f3;
+}
+
+.ys-post-menu-dropdown {
+  position: absolute;
+  top: 42px;
+  right: 0;
+  min-width: 152px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(16, 55, 40, 0.12);
+  box-shadow: 0 12px 28px rgba(16, 55, 40, 0.14);
+  z-index: 20;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ys-post-menu-dropdown.is-open {
+  display: flex;
+}
+
+.ys-post-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: #163024;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ys-post-menu-item:hover {
+  background: #eff7f3;
+}
+
+.ys-post-menu-item.is-danger {
+  color: #c62828;
+}
+
+.ys-post-menu-item.is-danger:hover {
+  background: #fef2f2;
+}
+
+.ys-post-badges-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.ys-post-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #e6f4ee;
+  color: #0d684c;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.ys-post-actions-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(16, 55, 40, 0.08);
+}
+
+.ys-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 55, 40, 0.14);
+  background: #ffffff;
+  color: #163024;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.ys-action-pill:hover {
+  background: #f2f8f5;
+  border-color: rgba(13, 104, 76, 0.35);
+}
+
+.ys-action-pill:active {
+  transform: scale(0.97);
+}
+
+.ys-action-pill.is-active {
+  background: #0d684c;
+  border-color: #0d684c;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(13, 104, 76, 0.24);
+}
+
+.ys-action-pill.ys-post-report {
+  margin-left: auto;
+  color: #365044;
 }
 
 .ys-tag-chips {

@@ -143,6 +143,51 @@ test('Private Trip Reviews: ownership, privacy, upload type/size validation, edi
       headers: { Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA }
     });
     assert.equal(delA.status, 200);
+
+    // 7. Community Feed: Better Auth users can create posts, see all users' posts, and only owner can delete
+    const commCreate = await fetch(`${BASE_URL}/api/reviews/posts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA },
+      body: JSON.stringify({ type: 'post', caption: 'Jaipur sunrise post from Reviewer A' })
+    });
+    assert.equal(commCreate.status, 201);
+    const commCreated = await commCreate.json();
+    assert.equal(commCreated.post.isOwner, true);
+    assert.equal(commCreated.post.authorName, 'Reviewer A');
+    const postId = commCreated.post.id;
+
+    // User B sees User A's post in the community feed with isOwner = false
+    const feedB = await fetch(`${BASE_URL}/api/reviews/posts?filter=latest`, { headers: { Cookie: cookieB } });
+    assert.equal(feedB.status, 200);
+    const feedBData = await feedB.json();
+    const seenByB = feedBData.posts.find(p => p.id === postId);
+    assert.ok(seenByB, 'User B should see User A community post');
+    assert.equal(seenByB.isOwner, false);
+    assert.equal(seenByB.authorName, 'Reviewer A');
+
+    // User B cannot delete User A's post
+    const delPostB = await fetch(`${BASE_URL}/api/reviews/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+      headers: { Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieB }
+    });
+    assert.equal(delPostB.status, 403);
+
+    // User A sees isOwner = true and can delete their own post
+    const feedA = await fetch(`${BASE_URL}/api/reviews/posts?filter=latest`, { headers: { Cookie: cookieA } });
+    assert.equal(feedA.status, 200);
+    const seenByA = (await feedA.json()).posts.find(p => p.id === postId);
+    assert.ok(seenByA);
+    assert.equal(seenByA.isOwner, true);
+
+    const delPostA = await fetch(`${BASE_URL}/api/reviews/posts/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+      headers: { Origin: BASE_URL, 'X-Yatra-CSRF': '1', Cookie: cookieA }
+    });
+    assert.equal(delPostA.status, 200);
+
+    const feedBAfterDel = await fetch(`${BASE_URL}/api/reviews/posts?filter=latest`, { headers: { Cookie: cookieB } });
+    assert.equal(feedBAfterDel.status, 200);
+    assert.equal((await feedBAfterDel.json()).posts.some(p => p.id === postId), false);
   } finally {
     child.kill();
   }

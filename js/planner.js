@@ -75,6 +75,22 @@
     }
   }
 
+  function formatDateDDMMYY(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const str = String(value).trim();
+    const isoDateOnly = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (isoDateOnly) {
+      return `${isoDateOnly[3]}/${isoDateOnly[2]}/${isoDateOnly[1].slice(-2)}`;
+    }
+    const num = Number(value);
+    const d = Number.isFinite(num) && /^\d+$/.test(str) ? new Date(num) : new Date(str);
+    if (Number.isNaN(d.getTime())) return str;
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${dd}/${mm}/${yy}`;
+  }
+
   // Development-only API origin when UI runs on Live Server (port 5500); empty string in production & Wrangler
   function getApiBase() {
     const host = window.location.hostname;
@@ -531,16 +547,16 @@
 
     // Sidebar Active Context Box
     if (sidebarTripName) sidebarTripName.textContent = trip.name;
-    if (sidebarTripMeta) sidebarTripMeta.textContent = `${trip.destination} • ${trip.startDate} – ${trip.endDate}`;
+    if (sidebarTripMeta) sidebarTripMeta.textContent = `${trip.destination} • ${formatDateDDMMYY(trip.startDate)} – ${formatDateDDMMYY(trip.endDate)}`;
 
     // Section 3: Itinerary Builder Header (show only available trip metadata)
     if (itineraryName) itineraryName.textContent = trip.name;
     if (itineraryMeta) {
       const pills = [];
       if (trip.startDate && trip.endDate) {
-        pills.push(`<span class="itinerary-meta-pill">${trip.startDate} – ${trip.endDate}</span>`);
+        pills.push(`<span class="itinerary-meta-pill">${formatDateDDMMYY(trip.startDate)} – ${formatDateDDMMYY(trip.endDate)}</span>`);
       } else if (trip.startDate) {
-        pills.push(`<span class="itinerary-meta-pill">${trip.startDate}</span>`);
+        pills.push(`<span class="itinerary-meta-pill">${formatDateDDMMYY(trip.startDate)}</span>`);
       }
       if (Number(trip.budget) > 0) {
         pills.push(`<span class="itinerary-meta-pill">₹${Number(trip.budget).toLocaleString('en-IN')} Budget</span>`);
@@ -2375,8 +2391,8 @@
       if (!opt1 && !opt2) {
         const datesStr = activeTrip && activeTrip.startDate
           ? (activeTrip.endDate && activeTrip.endDate !== activeTrip.startDate
-              ? `${activeTrip.startDate} → ${activeTrip.endDate}`
-              : activeTrip.startDate)
+              ? `${formatDateDDMMYY(activeTrip.startDate)} → ${formatDateDDMMYY(activeTrip.endDate)}`
+              : formatDateDDMMYY(activeTrip.startDate))
           : 'Flexible dates';
         optionsListEl.innerHTML = `
           <div class="widget-card" id="itinerary-generate-gate" style="padding: var(--space-lg); display: flex; flex-direction: column; gap: 14px;">
@@ -3445,7 +3461,7 @@
               ? 'assets/destinations/jaipur-hero.webp'
               : (idx % 2 === 0 ? 'assets/dashboard/adventure-india-banner.webp' : 'assets/dashboard/cta-taj-sunset.webp');
             const dateRange = trip.startDate
-              ? `${trip.startDate}${trip.endDate ? ' – ' + trip.endDate : ''}`
+              ? `${formatDateDDMMYY(trip.startDate)}${trip.endDate ? ' – ' + formatDateDDMMYY(trip.endDate) : ''}`
               : 'Dates TBD';
             const item = document.createElement('div');
             item.className = 'dash-upcoming-item';
@@ -4196,7 +4212,7 @@
 
       document.getElementById('trip-detail-status').textContent = status === 'archived' ? 'Archived' : (status === 'past' ? 'Completed' : 'Upcoming');
       document.getElementById('trip-detail-name').textContent = trip.name;
-      document.getElementById('trip-detail-meta').textContent = `${trip.destination} • ${trip.startDate || 'Dates TBD'} – ${trip.endDate || 'TBD'} • ${trip.travelers || 1} Travelers`;
+      document.getElementById('trip-detail-meta').textContent = `${trip.destination} • ${trip.startDate ? formatDateDDMMYY(trip.startDate) : 'Dates TBD'} – ${trip.endDate ? formatDateDDMMYY(trip.endDate) : 'TBD'} • ${trip.travelers || 1} Travelers`;
       document.getElementById('trip-detail-budget').textContent = `₹${(trip.budget || 0).toLocaleString('en-IN')}`;
       document.getElementById('trip-detail-spent').textContent = `₹${(trip.spent || 0).toLocaleString('en-IN')}`;
       document.getElementById('trip-detail-progress').textContent = `${progress}%`;
@@ -4347,7 +4363,7 @@
                 <h3 class="trip-card-name">${trip.name}</h3>
                 <div class="trip-card-dest">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-                  <span>${trip.destination} • ${trip.startDate || 'TBD'} – ${trip.endDate || 'TBD'}</span>
+                  <span>${trip.destination} • ${trip.startDate ? formatDateDDMMYY(trip.startDate) : 'TBD'} – ${trip.endDate ? formatDateDDMMYY(trip.endDate) : 'TBD'}</span>
                 </div>
               </div>
             </div>
@@ -4553,7 +4569,7 @@
           const sub = `${trip.name || 'YatraSathi Trip'} | ${trip.destination || 'India'}`;
           ops.push(`BT /F1 10.5 Tf 0.90 0.96 0.93 rg 56 756 Td (${escPdf(sub)}) Tj ET`);
           y = 716;
-          const metaLine = `Dates: ${trip.startDate || 'Flexible'}${trip.endDate && trip.endDate !== trip.startDate ? ' to ' + trip.endDate : ''}   |   Travellers: ${Number(trip.travelers || 2)}${optionTitle ? '   |   Selected: ' + optionTitle : ''}`;
+          const metaLine = `Dates: ${trip.startDate ? formatDateDDMMYY(trip.startDate) : 'Flexible'}${trip.endDate && trip.endDate !== trip.startDate ? ' to ' + formatDateDDMMYY(trip.endDate) : ''}   |   Travellers: ${Number(trip.travelers || 2)}${optionTitle ? '   |   Selected: ' + optionTitle : ''}`;
           ops.push(`BT /F2 9.5 Tf 0.21 0.29 0.26 rg 44 ${y} Td (${escPdf(metaLine)}) Tj ET`);
           y -= 22;
           ops.push('0.88 0.85 0.78 RG 1 w 44 ' + (y + 8) + ' m 551 ' + (y + 8) + ' l S');
@@ -4710,7 +4726,7 @@
       const stops = getTripItineraryStops(trip);
       const lines = [
         `${trip.name || 'YatraSathi Trip'} (${trip.destination || 'India'})`,
-        trip.startDate ? `Dates: ${trip.startDate}${trip.endDate ? ' to ' + trip.endDate : ''}` : 'Dates: Flexible',
+        trip.startDate ? `Dates: ${formatDateDDMMYY(trip.startDate)}${trip.endDate ? ' to ' + formatDateDDMMYY(trip.endDate) : ''}` : 'Dates: Flexible',
         `Travellers: ${trip.travelers || 2}`,
         trip.selectedRouteSummary ? `Selected Route: ${trip.selectedRouteSummary}` : '',
         ''
@@ -4849,7 +4865,7 @@
     <div style="font-size:0.82rem;font-weight:700;color:#9A3412;">Official Trip Itinerary</div>
   </div>
   <h1 class="trip-title">${escHtml(trip.name || 'Trip Itinerary')}</h1>
-  <div class="meta">Destination: ${escHtml(trip.destination || 'India')} · Dates: ${escHtml(trip.startDate || 'Flexible')}${trip.endDate ? ` to ${escHtml(trip.endDate)}` : ''} · Travellers: ${Number(trip.travelers || 2)}${trip.selectedRouteSummary ? ` · Route: ${escHtml(trip.selectedRouteSummary)}` : ''}</div>
+  <div class="meta">Destination: ${escHtml(trip.destination || 'India')} · Dates: ${escHtml(trip.startDate ? formatDateDDMMYY(trip.startDate) : 'Flexible')}${trip.endDate ? ` to ${escHtml(formatDateDDMMYY(trip.endDate))}` : ''} · Travellers: ${Number(trip.travelers || 2)}${trip.selectedRouteSummary ? ` · Route: ${escHtml(trip.selectedRouteSummary)}` : ''}</div>
   ${daysMarkup}
   ${Array.isArray(notesList) && notesList.length > 0 ? `<section class="day-box"><h2>Personal Notes</h2>${notesList.map(n => `<div class="stop-row"><div class="stop-title">${escHtml(n.title || 'Note')}</div><div class="stop-loc">${escHtml(n.body || '')}</div></div>`).join('')}</section>` : ''}
   <div class="ftr">Generated with YatraSathi${Array.isArray(notesList) && notesList.length > 0 ? ' · Includes your personal notes' : ' · Private personal notes excluded'}</div>
@@ -5056,7 +5072,7 @@
               <div style="min-width:0;flex:1;">
                 <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.label || 'Shared link')}</div>
                 <div style="font-size:0.76rem;color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.shareUrl)}</div>
-                <div style="font-size:0.74rem;color:var(--color-text-secondary);">${l.expiresAt ? `Expires ${new Date(l.expiresAt).toLocaleDateString()}` : 'No expiry'}</div>
+                <div style="font-size:0.74rem;color:var(--color-text-secondary);">${l.expiresAt ? `Expires ${formatDateDDMMYY(l.expiresAt)}` : 'No expiry'}</div>
               </div>
               <button type="button" class="btn btn-secondary ys-ds-copy-link" data-url="${escHtml(l.shareUrl)}" style="min-height:30px;padding:3px 8px;font-size:0.78rem;">Copy</button>
               <button type="button" class="btn btn-secondary ys-ds-revoke-link" data-id="${escHtml(l.id)}" style="min-height:30px;padding:3px 8px;font-size:0.78rem;color:#B91C1C;">Revoke</button>
@@ -5489,7 +5505,7 @@
       const alreadyConfirmed = catState.confirmedServiceKeys.has(confirmKey);
 
       if (payTripDetailsEl && trip) {
-        payTripDetailsEl.textContent = `${trip.name} • ${trip.destination} • ${trip.startDate || 'TBD'} – ${trip.endDate || 'TBD'} • ${trip.travelers || 1} Travelers`;
+        payTripDetailsEl.textContent = `${trip.name} • ${trip.destination} • ${trip.startDate ? formatDateDDMMYY(trip.startDate) : 'TBD'} – ${trip.endDate ? formatDateDDMMYY(trip.endDate) : 'TBD'} • ${trip.travelers || 1} Travelers`;
       }
       if (paySelectedEl) paySelectedEl.textContent = `${selected.title} (${selected.serviceType.toUpperCase()})`;
       if (payBaseEl) payBaseEl.textContent = formatInrFromPaise(selected.basePaise);
@@ -7008,7 +7024,15 @@
       const isPreview = Boolean(opts.isPreview);
       const stars = p.type === 'review' && p.rating ? `<span class="badge badge-saffron">${'★'.repeat(p.rating)} ${p.rating}/5</span>` : '';
       const verifiedBadge = p.verifiedTrip ? `<span class="badge badge-teal">Verified trip</span>` : '';
-      const typeBadge = `<span class="badge badge-teal" style="text-transform:capitalize;">${esc(p.type)}</span>`;
+      const typeIcon = p.type === 'reel'
+        ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>'
+        : (p.type === 'review'
+          ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+          : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>');
+      const typeBadge = `<span class="ys-post-type-pill">${typeIcon}<span>${esc(p.type || 'post')}</span></span>`;
+      const verifiedAuthorIcon = (p.verifiedTrip || /admin/i.test(String(p.authorName || '')))
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="#0d684c" aria-label="Verified"><path d="M12 2l7 4v6c0 5-3.5 9.74-7 11-3.5-1.26-7-6-7-11V6l7-4z"/><path d="M9 12l2 2 4-4" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+        : '';
       const mediaList = Array.isArray(p.media) ? p.media : [];
       let mediaHtml = '';
       if (mediaList.length === 1 && mediaList[0].type === 'video') {
@@ -7057,10 +7081,10 @@
           </form>
         </div>` : '';
 
-      const dateText = isPreview ? 'Just now' : (p.createdAt ? new Date(p.createdAt).toLocaleDateString() : '');
+      const dateText = isPreview ? 'Just now' : (p.createdAt ? formatDateDDMMYY(p.createdAt) : '');
       const captionHtml = p.caption
-        ? `<p class="ys-post-caption" style="margin:8px 0 0;white-space:pre-line;line-height:1.5;">${esc(p.caption)}</p>`
-        : (isPreview ? `<p class="ys-post-caption" style="margin:8px 0 0;color:var(--color-text-muted);font-style:italic;line-height:1.5;">Your caption will appear here as you type...</p>` : '');
+        ? `<p class="ys-post-caption" style="position:relative;z-index:1;margin:12px 0 0;font-size:1.02rem;color:#132a21;white-space:pre-line;line-height:1.55;">${esc(p.caption)}</p>`
+        : (isPreview ? `<p class="ys-post-caption" style="position:relative;z-index:1;margin:12px 0 0;color:var(--color-text-muted);font-style:italic;line-height:1.5;">Your caption will appear here as you type...</p>` : '');
       const chips = [
         p.locationTag ? `<span class="ys-tag-chip">📍 ${esc(p.locationTag)}</span>` : '',
         p.tripTag ? `<span class="ys-tag-chip">${esc(p.tripTag)}</span>` : '',
@@ -7068,35 +7092,75 @@
         p.agentName ? `<span class="ys-tag-chip">Agent: ${esc(p.agentName)}</span>` : ''
       ].filter(Boolean).join('');
       const previewDisAttr = isPreview ? 'disabled tabindex="-1"' : '';
+      const likeCount = Number(p.likeCount || 0);
+      const commentCount = Number(p.commentCount || 0);
 
       return `
-        <article class="trip-review-card" data-post-id="${esc(p.id)}" style="padding:14px;border:1.5px solid var(--color-border-subtle);border-radius:12px;background:var(--color-surface-default);">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <article class="trip-review-card ys-community-card" data-post-id="${esc(p.id)}">
+          <svg class="ys-post-card-bg" viewBox="0 0 260 155" fill="none" aria-hidden="true">
+            <path d="M12 150 Q 95 112 156 88 Q 202 72 256 105 L256 155 L12 155 Z" fill="#cce6d7"/>
+            <path d="M110 112 L110 78 L124 78 L124 64 L132 56 L140 64 L140 78 L156 78 L156 58 L164 46 L172 58 L172 78 L188 78 L188 52 C188 42 198 36 198 36 C198 36 208 42 208 52 L208 78 L224 78 L224 62 L232 54 L240 62 L240 112 Z" fill="#8bbda2"/>
+            <path d="M74 62 C 110 48, 128 38, 134 24 C 138 14, 128 12, 124 20 C 120 28, 142 36, 174 22" stroke="#5aa17f" stroke-width="1.6" stroke-dasharray="4 4" stroke-linecap="round"/>
+            <path d="M178 16 L192 14 L183 25 L181 20 Z" fill="#2f7d5d"/>
+          </svg>
+          <div class="ys-post-card-header">
             <div class="ys-author-row">
               <span class="ys-author-avatar" aria-hidden="true">${esc(getAuthorInitials(p.authorName))}</span>
               <div>
-                <strong>${esc(p.authorName || 'Traveler')}</strong>
-                <span style="font-size:0.76rem;color:var(--color-text-secondary);margin-left:6px;">${esc(dateText)}</span>
+                <div class="ys-post-author-name">
+                  <span>${esc(p.authorName || 'Traveler')}</span>
+                  ${verifiedAuthorIcon}
+                </div>
+                <div class="ys-post-date-row">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  <span>${esc(dateText)}</span>
+                </div>
               </div>
             </div>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              ${typeBadge}${stars}${verifiedBadge}
-              ${!isPreview && p.isOwner ? `
-                <button type="button" class="btn btn-secondary ys-post-edit" data-post-id="${esc(p.id)}" style="min-height:28px;padding:2px 8px;font-size:0.75rem;">Edit</button>
-                <button type="button" class="btn btn-secondary ys-post-del" data-post-id="${esc(p.id)}" style="min-height:28px;padding:2px 8px;font-size:0.75rem;color:var(--color-state-error);">Delete</button>
-              ` : ''}
-            </div>
+            ${!isPreview ? `
+              <div class="ys-post-menu-wrap">
+                <button type="button" class="ys-post-menu-btn" data-post-id="${esc(p.id)}" aria-label="Post options" aria-expanded="false">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+                </button>
+                <div class="ys-post-menu-dropdown" role="menu">
+                  ${p.isOwner ? `
+                    <button type="button" class="ys-post-menu-item ys-post-edit" data-post-id="${esc(p.id)}" role="menuitem">Edit</button>
+                    <button type="button" class="ys-post-menu-item is-danger ys-post-del" data-post-id="${esc(p.id)}" role="menuitem">Delete</button>
+                  ` : ''}
+                  <button type="button" class="ys-post-menu-item ys-post-share" data-post-id="${esc(p.id)}" role="menuitem">Copy Link</button>
+                  <button type="button" class="ys-post-menu-item ys-post-report" data-post-id="${esc(p.id)}" role="menuitem">Report</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+          <div class="ys-post-badges-row">
+            ${typeBadge}${stars}${verifiedBadge}
           </div>
           ${captionHtml}
-          ${chips ? `<div class="ys-tag-chips">${chips}</div>` : ''}
-          ${p.agentReply ? `<div style="margin-top:8px;padding:8px 10px;border-left:3px solid var(--color-brand-saffron);background:var(--color-surface-subtle);font-size:0.84rem;"><strong>Agent Reply:</strong> ${esc(p.agentReply)}</div>` : ''}
+          ${chips ? `<div class="ys-tag-chips" style="position:relative;z-index:1;">${chips}</div>` : ''}
+          ${p.agentReply ? `<div style="position:relative;z-index:1;margin-top:8px;padding:8px 10px;border-left:3px solid var(--color-brand-saffron);background:var(--color-surface-subtle);font-size:0.84rem;"><strong>Agent Reply:</strong> ${esc(p.agentReply)}</div>` : ''}
           ${mediaHtml}
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--color-border-subtle);align-items:center;">
-            <button type="button" ${previewDisAttr} class="btn ${p.likedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-like" data-post-id="${esc(p.id)}" aria-pressed="${p.likedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">♥ ${Number(p.likeCount || 0)}</button>
-            <button type="button" ${previewDisAttr} class="btn btn-secondary ys-post-cmt" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">💬 ${Number(p.commentCount || 0)}</button>
-            <button type="button" ${previewDisAttr} class="btn ${p.savedByMe ? 'btn-primary' : 'btn-secondary'} ys-post-save" data-post-id="${esc(p.id)}" aria-pressed="${p.savedByMe ? 'true' : 'false'}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">${p.savedByMe ? 'Saved' : 'Save'}</button>
-            <button type="button" ${previewDisAttr} class="btn btn-secondary ys-post-share" data-post-id="${esc(p.id)}" style="min-height:32px;padding:4px 10px;font-size:0.8rem;">Share</button>
-            <button type="button" ${previewDisAttr} class="btn btn-secondary ys-post-report" data-post-id="${esc(p.id)}" style="margin-left:auto;min-height:32px;padding:4px 10px;font-size:0.78rem;color:var(--color-text-secondary);">Report</button>
+          <div class="ys-post-actions-bar">
+            <button type="button" ${previewDisAttr} class="ys-action-pill ${p.likedByMe ? 'is-active' : ''} ys-post-like" data-post-id="${esc(p.id)}" aria-pressed="${p.likedByMe ? 'true' : 'false'}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="${p.likedByMe ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+              <span>${likeCount}</span>
+            </button>
+            <button type="button" ${previewDisAttr} class="ys-action-pill ys-post-cmt" data-post-id="${esc(p.id)}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span>${commentCount}</span>
+            </button>
+            <button type="button" ${previewDisAttr} class="ys-action-pill ${p.savedByMe ? 'is-active' : ''} ys-post-save" data-post-id="${esc(p.id)}" aria-pressed="${p.savedByMe ? 'true' : 'false'}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="${p.savedByMe ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+              <span>${p.savedByMe ? 'Saved' : 'Save'}</span>
+            </button>
+            <button type="button" ${previewDisAttr} class="ys-action-pill ys-post-share" data-post-id="${esc(p.id)}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              <span>Share</span>
+            </button>
+            <button type="button" ${previewDisAttr} class="ys-action-pill ys-post-report" data-post-id="${esc(p.id)}">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span>Report</span>
+            </button>
           </div>
           ${commentsSection}
         </article>
@@ -7241,7 +7305,30 @@
       infObs.observe(sentinelEl);
     }
 
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.ys-post-menu-wrap')) {
+        feedEl.querySelectorAll('.ys-post-menu-dropdown.is-open').forEach(m => {
+          m.classList.remove('is-open');
+          m.previousElementSibling?.setAttribute('aria-expanded', 'false');
+        });
+      }
+    });
+
     feedEl.addEventListener('click', async e => {
+      const menuBtn = e.target.closest('.ys-post-menu-btn');
+      if (menuBtn) {
+        const dropdown = menuBtn.nextElementSibling;
+        const willOpen = dropdown && !dropdown.classList.contains('is-open');
+        feedEl.querySelectorAll('.ys-post-menu-dropdown.is-open').forEach(m => {
+          m.classList.remove('is-open');
+          m.previousElementSibling?.setAttribute('aria-expanded', 'false');
+        });
+        if (dropdown && willOpen) {
+          dropdown.classList.add('is-open');
+          menuBtn.setAttribute('aria-expanded', 'true');
+        }
+        return;
+      }
       const muteBtn = e.target.closest('.ys-mute-toggle');
       if (muteBtn) {
         const vid = muteBtn.parentElement?.querySelector('.ys-reel-video');
@@ -7517,7 +7604,12 @@
           method: 'POST',
           body: JSON.stringify(payload),
         });
-        feedPosts = [res.post, ...feedPosts];
+        const createdPost = {
+          ...res.post,
+          isOwner: true,
+          authorName: res.post?.authorName || state.userDisplayName || 'Traveler',
+        };
+        feedPosts = [createdPost, ...feedPosts];
         pendingReviewToken = null;
         pendingJobId = null;
         localStorage.removeItem(draftKey());

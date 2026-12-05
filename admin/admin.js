@@ -1,3 +1,19 @@
+function formatDateDDMMYY(value) {
+  if (value === null || value === undefined || value === '') return '—';
+  const str = String(value).trim();
+  const isoDateOnly = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (isoDateOnly) {
+    return `${isoDateOnly[3]}/${isoDateOnly[2]}/${isoDateOnly[1].slice(-2)}`;
+  }
+  const num = Number(value);
+  const d = Number.isFinite(num) && /^\d+$/.test(str) ? new Date(num) : new Date(str);
+  if (Number.isNaN(d.getTime())) return str;
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yy = String(d.getFullYear()).slice(-2);
+  return `${dd}/${mm}/${yy}`;
+}
+
 const SECTIONS = [
   'overview',
   'users',
@@ -373,7 +389,7 @@ function renderUsersSection() {
                 </td>
                 <td style="text-transform:capitalize;">${esc(item.role)}</td>
                 <td><span class="ya-badge ya-badge--${esc(item.status)}">${esc(item.status)}</span></td>
-                <td style="font-size:0.8rem; color:var(--color-text-muted); white-space:nowrap;">${esc(String(item.created_at || '').slice(0, 10))}</td>
+                <td style="font-size:0.8rem; color:var(--color-text-muted); white-space:nowrap;">${esc(formatDateDDMMYY(item.created_at))}</td>
                 <td>
                   <div class="ya-actions-row">
                     <button type="button" class="btn btn-secondary ya-btn-sm" data-user-view="${esc(item.id)}">View</button>
@@ -556,7 +572,7 @@ async function openUserProfileModal(userId) {
             <div><strong>Active Sessions:</strong> ${Number(st.activeSessions || 0)}</div>
             <div><strong>Trips (count):</strong> ${Number(st.tripCount || 0)}</div>
             <div><strong>Bookings (count):</strong> ${Number(st.bookingCount || 0)}</div>
-            <div><strong>Joined:</strong> ${esc(String(usr.created_at || '').slice(0, 10))}</div>
+            <div><strong>Joined:</strong> ${esc(formatDateDDMMYY(usr.created_at))}</div>
           </div>
           ${usr.status_reason ? `<p style="margin:10px 0 0; font-size:0.84rem;"><strong>Status reason:</strong> ${esc(usr.status_reason)}</p>` : ''}
           ${data.agentApplication ? `
@@ -834,7 +850,7 @@ function renderSubscriptionsSection() {
                     </td>
                     <td style="text-transform:capitalize;">${esc(sub.plan_id)}</td>
                     <td><span class="ya-badge ya-badge--${sub.status === 'active' ? 'active' : sub.status === 'cancelled' ? 'rejected' : 'pending'}">${esc(sub.status)}</span></td>
-                    <td style="font-size:0.8rem; color:var(--color-text-muted);">${esc(String(sub.current_period_end || '').slice(0, 10))}</td>
+                    <td style="font-size:0.8rem; color:var(--color-text-muted);">${esc(formatDateDDMMYY(sub.current_period_end))}</td>
                     <td>
                       <div class="ya-actions-row">
                         <button type="button" class="btn btn-secondary ya-btn-sm" data-sub-extend="${esc(sub.id)}">Extend</button>
@@ -863,7 +879,7 @@ function renderSubscriptionsSection() {
                     <td style="text-transform:capitalize;">${esc(inv.plan_id)}</td>
                     <td>${formatINR(inv.amount_inr)}</td>
                     <td><span class="ya-badge ya-badge--active">${esc(inv.status)}</span></td>
-                    <td style="font-size:0.8rem; color:var(--color-text-muted);">${esc(String(inv.issued_at || '').slice(0, 10))}</td>
+                    <td style="font-size:0.8rem; color:var(--color-text-muted);">${esc(formatDateDDMMYY(inv.issued_at))}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -1253,7 +1269,7 @@ function renderBookingsSection() {
                     <td style="text-transform:capitalize;">${esc(item.type)}</td>
                     <td><span class="ya-badge ya-badge--active">${esc(item.status)}</span></td>
                     <td>${formatINR(item.amountINR)}</td>
-                    <td style="font-size:0.8rem; color:var(--color-text-muted);">${esc(item.createdAt ? new Date(Number(item.createdAt) || item.createdAt).toISOString().slice(0, 10) : '—')}</td>
+                    <td style="font-size:0.8rem; color:var(--color-text-muted);">${esc(item.createdAt ? formatDateDDMMYY(item.createdAt) : '—')}</td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -1328,7 +1344,7 @@ function renderAnnouncementsSection() {
               <span class="ya-badge ya-badge--${item.active ? 'active' : 'pending'}">${item.active ? 'Active' : 'Paused'}</span>
             </div>
             <p style="margin:0; font-size:0.88rem; color:var(--color-text-secondary);">${esc(item.message)}</p>
-            <div style="font-size:0.78rem; color:var(--color-text-muted);">Published ${esc(String(item.created_at || '').slice(0, 10))}</div>
+            <div style="font-size:0.78rem; color:var(--color-text-muted);">Published ${esc(formatDateDDMMYY(item.created_at))}</div>
             <div class="ya-actions-row" style="margin-top:auto;">
               <button type="button" class="btn btn-secondary ya-btn-sm" data-ann-toggle="${esc(item.id)}">${item.active ? 'Pause' : 'Activate'}</button>
               <button type="button" class="btn btn-secondary ya-btn-sm" data-ann-delete="${esc(item.id)}" data-ann-title="${esc(item.title)}">Delete</button>
