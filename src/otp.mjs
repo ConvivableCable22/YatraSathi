@@ -414,6 +414,7 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
   ]);
   const dbBatchAndLogoMs = Date.now() - tBatch0;
 
+  const isDev = String(env?.ENVIRONMENT || '').toLowerCase() === 'development';
   const tEmail0 = Date.now();
   try {
     const emailContent = buildOtpEmailContent({ name: sessionRow.name, otp, isResend: false, hasLogoImage: Boolean(logoAttachment) });
@@ -429,14 +430,18 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
       env
     );
   } catch (err) {
-    const emailSendMs = Date.now() - tEmail0;
-    const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
-    await env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(Date.now(), challengeId).run();
-    console.warn('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, dedupeAndCleanupMs, dbBatchAndLogoMs, emailSendMs, emailErrorCode: err?.code || 'EMAIL_FAILED', totalMs: Date.now() - tStart }));
-    return new Response(null, {
-      status: 302,
-      headers: { Location: `/index.html?error=${isTimeout ? 'otp_email_timeout' : 'otp_email_unavailable'}`, 'Cache-Control': 'no-store' }
-    });
+    if (isDev) {
+      console.log(`[DEV-GOOGLE-OTP] email=${maskEmail(sessionRow.email)} code=${otp} (fallback: ${err?.code || 'EMAIL_FAILED'})`);
+    } else {
+      const emailSendMs = Date.now() - tEmail0;
+      const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
+      await env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(Date.now(), challengeId).run();
+      console.warn('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, dedupeAndCleanupMs, dbBatchAndLogoMs, emailSendMs, emailErrorCode: err?.code || 'EMAIL_FAILED', totalMs: Date.now() - tStart }));
+      return new Response(null, {
+        status: 302,
+        headers: { Location: `/index.html?error=${isTimeout ? 'otp_email_timeout' : 'otp_email_unavailable'}`, 'Cache-Control': 'no-store' }
+      });
+    }
   }
   const emailSendMs = Date.now() - tEmail0;
   console.log('[AuthTiming]', JSON.stringify({ event: 'auth_google_callback_timing', sessionLookupMs, dedupeAndCleanupMs, dbBatchAndLogoMs, emailSendMs, deduped: false, totalMs: Date.now() - tStart }));
@@ -514,6 +519,7 @@ export async function handleGoogleOtpRequest(request, env) {
       loadInlineLogoAttachment(env)
     ]);
 
+    const isDev = String(env?.ENVIRONMENT || '').toLowerCase() === 'development';
     try {
       const emailContent = buildOtpEmailContent({ name: row.name, otp, isResend: true, hasLogoImage: Boolean(logoAttachment) });
       await sendTransactionalEmailDirect(
@@ -527,15 +533,19 @@ export async function handleGoogleOtpRequest(request, env) {
         env
       );
     } catch (err) {
-      const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
-      await env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(Date.now(), newChallengeId).run();
-      return jsonResponse({
-        ok: false,
-        code: isTimeout ? 'OTP_EMAIL_TIMEOUT' : 'OTP_EMAIL_UNAVAILABLE',
-        message: isTimeout
-          ? 'OTP email delivery timed out. Please try resending in a moment.'
-          : 'OTP email delivery is unavailable because no email sender is configured on the Worker.'
-      }, isTimeout ? 504 : 503);
+      if (isDev) {
+        console.log(`[DEV-GOOGLE-OTP-RESEND] email=${maskEmail(row.email)} code=${otp} (fallback: ${err?.code || 'EMAIL_FAILED'})`);
+      } else {
+        const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
+        await env.DB.prepare(`UPDATE google_otp_challenges SET revoked_at = ? WHERE id = ?`).bind(Date.now(), newChallengeId).run();
+        return jsonResponse({
+          ok: false,
+          code: isTimeout ? 'OTP_EMAIL_TIMEOUT' : 'OTP_EMAIL_UNAVAILABLE',
+          message: isTimeout
+            ? 'OTP email delivery timed out. Please try resending in a moment.'
+            : 'OTP email delivery is unavailable because no email sender is configured on the Worker.'
+        }, isTimeout ? 504 : 503);
+      }
     }
 
     return jsonResponse(

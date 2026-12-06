@@ -149,21 +149,47 @@
     return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
   }
 
+  let leafletLoaderPromise = null;
+  function ensureLeafletLoaded() {
+    if (typeof window.L !== 'undefined') return Promise.resolve(window.L);
+    if (leafletLoaderPromise) return leafletLoaderPromise;
+    leafletLoaderPromise = new Promise((resolve, reject) => {
+      if (!document.querySelector('link[href*="leaflet.css"]')) {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'assets/vendor/leaflet/leaflet.css';
+        document.head.appendChild(css);
+      }
+      const script = document.createElement('script');
+      script.src = 'assets/vendor/leaflet/leaflet.js';
+      script.async = true;
+      script.onload = () => resolve(window.L);
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+    return leafletLoaderPromise;
+  }
+
   function renderLeafletMap({ mapEl, fallbackEl, badgeEl, stops, focusedIndex, onMarkerSelect, totalsEl }) {
     if (!mapEl) return;
     const coordStops = (stops || []).filter(s => Number.isFinite(s.lat) && Number.isFinite(s.lng));
     const destCenter = getActiveDestinationCenter();
 
     if (typeof window.L === 'undefined') {
-      if (fallbackEl) {
-        fallbackEl.innerHTML = '<strong>Map Library Unavailable</strong><span>Leaflet could not be loaded (offline or blocked). Use the ordered stop list.</span><button type="button" class="btn btn-secondary btn-retry-map" style="margin-top: 6px; min-height: 36px; padding: 6px 14px; font-size: 0.8125rem;">Retry Map</button>';
-        fallbackEl.style.display = 'flex';
-        const retryBtn = fallbackEl.querySelector('.btn-retry-map');
-        if (retryBtn) {
-          retryBtn.addEventListener('click', () => renderLeafletMap({ mapEl, fallbackEl, badgeEl, stops, focusedIndex, onMarkerSelect, totalsEl }));
-        }
-      }
-      if (badgeEl) badgeEl.textContent = 'Map Unavailable • Ordered Stop List';
+      if (badgeEl) badgeEl.textContent = 'Loading map…';
+      ensureLeafletLoaded()
+        .then(() => renderLeafletMap({ mapEl, fallbackEl, badgeEl, stops, focusedIndex, onMarkerSelect, totalsEl }))
+        .catch(() => {
+          if (fallbackEl) {
+            fallbackEl.innerHTML = '<strong>Map Library Unavailable</strong><span>Leaflet could not be loaded (offline or blocked). Use the ordered stop list.</span><button type="button" class="btn btn-secondary btn-retry-map" style="margin-top: 6px; min-height: 36px; padding: 6px 14px; font-size: 0.8125rem;">Retry Map</button>';
+            fallbackEl.style.display = 'flex';
+            const retryBtn = fallbackEl.querySelector('.btn-retry-map');
+            if (retryBtn) {
+              retryBtn.addEventListener('click', () => renderLeafletMap({ mapEl, fallbackEl, badgeEl, stops, focusedIndex, onMarkerSelect, totalsEl }));
+            }
+          }
+          if (badgeEl) badgeEl.textContent = 'Map Unavailable • Ordered Stop List';
+        });
       return;
     }
 
@@ -608,15 +634,18 @@
       const hasSelectedStops = Boolean(selExport && Array.isArray(selExport.stops) && selExport.stops.length > 0);
       const hasSavedStops = ((state.itineraryItems || []).some(it => it.tripId === trip.id)) || (Array.isArray(trip.stops) && trip.stops.length > 0);
       const hasStops = hasSelectedStops || hasSavedStops;
-      const dlBtn = document.getElementById('btn-itinerary-download');
-      if (dlBtn) {
-        dlBtn.disabled = !hasStops;
-        dlBtn.title = hasStops ? 'Download selected itinerary as PDF' : 'Select or generate an itinerary first';
+      const tip = hasStops ? 'Download selected itinerary (PDF, .ics, .txt)' : 'Select or generate an itinerary first';
+      if (typeof window.__yatraSetDownloadBtnDisabled === 'function') {
+        window.__yatraSetDownloadBtnDisabled(!hasStops, tip);
+      } else {
+        const dlBtn = document.getElementById('btn-itinerary-download');
+        if (dlBtn) {
+          dlBtn.disabled = !hasStops;
+          dlBtn.title = tip;
+        }
       }
-      const shareBtn = document.getElementById('btn-itinerary-share');
-      if (shareBtn) {
-        shareBtn.disabled = !hasStops;
-        shareBtn.title = hasStops ? 'Share selected itinerary PDF' : 'Select or generate an itinerary first';
+      if (typeof window.__yatraSetShareBtnDisabled === 'function') {
+        window.__yatraSetShareBtnDisabled(!hasStops, hasStops ? 'Share read-only itinerary link' : 'Select or generate an itinerary first');
       }
     };
     window.__yatraSyncExportButtons = syncExportButtons;
@@ -694,6 +723,7 @@
         if (editIdEl) editIdEl.value = '';
         if (titleEl) titleEl.textContent = 'Create a New Trip';
         if (submitEl) submitEl.textContent = 'Create Trip Workspace';
+        closeTripDetailOverlay();
         openModal(modalCreateTrip);
       });
     });
@@ -1564,11 +1594,31 @@
       .then(data => {
         if (data && data.user) {
           state.isAuthenticated = true;
+          state.userEmail = data.user.email || '';
           state.userDisplayName = data.user.name || data.user.email || state.userDisplayName;
           const sidebarName = document.querySelector('.sidebar-user-name');
           if (sidebarName) sidebarName.textContent = state.userDisplayName;
           const sidebarRole = document.querySelector('.sidebar-user-role');
           if (sidebarRole && data.user.email) sidebarRole.textContent = data.user.email;
+
+          // Signup Email Verification Gate: block protected workspace until email is verified
+          if (data.user.emailVerified === false && window.YatraOtpVerify && !document.getElementById('ys-email-verify-gate')) {
+            const gate = document.createElement('div');
+            gate.id = 'ys-email-verify-gate';
+            gate.style.cssText = 'position:fixed;inset:0;z-index:1200;background:rgba(16,42,32,0.72);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;';
+            gate.innerHTML = '<div id="ys-email-verify-gate-host" style="width:min(440px,100%);"></div>';
+            document.body.appendChild(gate);
+            window.YatraOtpVerify.create(gate.querySelector('#ys-email-verify-gate-host'), {
+              purpose: 'signup_verify',
+              title: 'Verify your email to continue',
+              email: data.user.email || '',
+              onSuccess: () => {
+                gate.remove();
+                initWorkerSessionBridge();
+              },
+            });
+            return;
+          }
           return apiFetch('/api/workspace/bootstrap')
             .then(hydrateAuthenticatedWorkspace)
             .catch((err) => {
@@ -2214,20 +2264,20 @@
       const routeOpts = [
         {
           id: 'scenic',
-          title: 'Route A — Scenic Order',
+          title: 'Route A: Scenic',
           totalKm: scenicMetrics.totalKm,
           totalMin: scenicMetrics.totalMin,
           pattern: formatRoutePattern(scenicStops),
-          desc: 'Planned itinerary sequence through heritage corridors',
+          desc: 'Heritage order',
           fastest: fastestId === 'scenic',
         },
         {
           id: 'direct',
-          title: 'Route B — Fastest Direct',
+          title: 'Route B: Direct',
           totalKm: directMetrics.totalKm,
           totalMin: directMetrics.totalMin,
           pattern: formatRoutePattern(directStops),
-          desc: 'Shortest-hop stop order minimizing travel time',
+          desc: 'Shortest hop',
           fastest: fastestId === 'direct',
         },
       ];
@@ -2252,15 +2302,15 @@
         card.setAttribute('tabindex', isSelected ? '0' : '-1');
         card.setAttribute('data-route-id', opt.id);
         card.innerHTML = `
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;">
-            <strong style="font-size:0.95rem;">${escapeHtmlAttr(opt.title)}</strong>
-            ${opt.fastest ? `<span class="route-recommended-badge" title="${escapeHtmlAttr(fastestTooltip)}">FASTEST</span>` : ''}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <strong style="font-size:0.84rem;color:#102a20;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(opt.title)}</strong>
+            ${opt.fastest ? `<span class="route-recommended-badge" style="flex-shrink:0;white-space:nowrap;font-size:0.6rem;padding:2px 6px;" title="${escapeHtmlAttr(fastestTooltip)}">FASTEST</span>` : ''}
           </div>
-          <div class="route-compare-metrics">Est. ${opt.totalKm} km • ~${opt.totalMin} min</div>
-          <div style="font-size:0.76rem;font-weight:600;color:var(--color-brand-teal);line-height:1.35;">${escapeHtmlAttr(opt.pattern)}</div>
-          <div style="font-size:0.8rem;color:var(--color-text-secondary);margin-bottom:auto;">${escapeHtmlAttr(opt.desc)}</div>
-          <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'}" tabindex="-1" style="width:100%;min-height:38px;padding:6px 10px;font-size:0.8125rem;margin-top:6px;">
-            ${isSelected ? 'Selected' : 'Select Route'}
+          <div class="route-compare-metrics">${opt.totalKm} km • ~${opt.totalMin} min</div>
+          <div title="${escapeHtmlAttr(opt.pattern)}" style="font-size:0.72rem;font-weight:600;color:#1b5e47;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(opt.pattern)}</div>
+          <div style="font-size:0.72rem;color:#52675d;margin-bottom:auto;">${escapeHtmlAttr(opt.desc)}</div>
+          <button type="button" class="btn ${isSelected ? 'btn-primary' : 'btn-secondary'}" tabindex="-1" style="width:100%;min-height:30px;padding:4px 8px;font-size:0.76rem;font-weight:700;border-radius:999px;margin-top:4px;">
+            ${isSelected ? '✓ Selected' : 'Select'}
           </button>
         `;
 
@@ -2714,7 +2764,8 @@
       setPlanningMode(plannerState.mode);
     };
 
-    const jaipurCatalogFilter = { category: 'all', query: '' };
+    const jaipurCatalogFilter = { category: 'all', query: '', expanded: false };
+    const JAIPUR_CATALOG_LIMIT = 8;
     let jaipurCommunityPostsCache = null;
 
     function getCuratedPlaceRating(place) {
@@ -2740,10 +2791,38 @@
       return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     }
 
+    function buildCatalogCardHtml(p) {
+      const rating = getCuratedPlaceRating(p).toFixed(1);
+      return `
+        <button type="button" class="jaipur-place-card" data-catalog-place-id="${escapeHtmlAttr(p.id)}" role="listitem">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;">
+            <span class="jaipur-place-card-cat">${escapeHtmlAttr(p.category || 'Jaipur')}</span>
+            <span style="font-size:0.72rem;font-weight:700;color:var(--color-brand-saffron, #b45309);">★ ${rating}</span>
+          </div>
+          <span class="jaipur-place-card-title">${escapeHtmlAttr(p.name)}</span>
+        </button>
+      `;
+    }
+
+    function bindCatalogCardClicks(containerEl) {
+      if (!containerEl) return;
+      containerEl.querySelectorAll('[data-catalog-place-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pid = btn.getAttribute('data-catalog-place-id');
+          const place = getPlaceById(pid);
+          if (place) openJaipurPlaceDetailModal(place, btn);
+        });
+      });
+    }
+
     function renderJaipurCatalogCards() {
       const gridEl = document.getElementById('jaipur-catalog-grid');
       const countEl = document.getElementById('jaipur-catalog-count');
       const emptyEl = document.getElementById('jaipur-catalog-empty');
+      const moreWrapEl = document.getElementById('jaipur-catalog-more-wrap');
+      const moreBtnEl = document.getElementById('btn-jaipur-catalog-more');
+      const moreLabelEl = document.getElementById('jaipur-catalog-more-label');
+      const extraGridEl = document.getElementById('jaipur-catalog-extra-grid');
       if (!gridEl) return 0;
 
       const seenIds = new Set();
@@ -2768,26 +2847,34 @@
       if (countEl) countEl.textContent = String(filtered.length);
       if (emptyEl) emptyEl.hidden = filtered.length > 0;
 
-      gridEl.innerHTML = filtered.map(p => {
-        const rating = getCuratedPlaceRating(p).toFixed(1);
-        return `
-          <button type="button" class="jaipur-place-card" data-catalog-place-id="${escapeHtmlAttr(p.id)}" role="listitem">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;">
-              <span class="jaipur-place-card-cat">${escapeHtmlAttr(p.category || 'Jaipur')}</span>
-              <span style="font-size:0.72rem;font-weight:700;color:var(--color-brand-saffron, #b45309);">★ ${rating}</span>
-            </div>
-            <span class="jaipur-place-card-title">${escapeHtmlAttr(p.name)}</span>
-          </button>
-        `;
-      }).join('');
+      const initialItems = filtered.slice(0, JAIPUR_CATALOG_LIMIT);
+      const extraItems = filtered.slice(JAIPUR_CATALOG_LIMIT);
 
-      gridEl.querySelectorAll('[data-catalog-place-id]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const pid = btn.getAttribute('data-catalog-place-id');
-          const place = getPlaceById(pid);
-          if (place) openJaipurPlaceDetailModal(place, btn);
-        });
-      });
+      gridEl.innerHTML = initialItems.map(buildCatalogCardHtml).join('');
+      bindCatalogCardClicks(gridEl);
+
+      if (moreWrapEl && moreBtnEl && extraGridEl) {
+        if (extraItems.length > 0) {
+          moreWrapEl.hidden = false;
+          extraGridEl.innerHTML = extraItems.map(buildCatalogCardHtml).join('');
+          bindCatalogCardClicks(extraGridEl);
+          const isExpanded = Boolean(jaipurCatalogFilter.expanded);
+          extraGridEl.hidden = !isExpanded;
+          extraGridEl.style.display = isExpanded ? 'grid' : 'none';
+          moreBtnEl.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+          if (moreLabelEl) {
+            moreLabelEl.textContent = isExpanded
+              ? `Hide extra places (${extraItems.length})`
+              : `More places (${extraItems.length})`;
+          }
+        } else {
+          moreWrapEl.hidden = true;
+          extraGridEl.innerHTML = '';
+          extraGridEl.hidden = true;
+          extraGridEl.style.display = 'none';
+          moreBtnEl.setAttribute('aria-expanded', 'false');
+        }
+      }
 
       return filtered.length;
     }
@@ -2814,6 +2901,7 @@
     document.querySelectorAll('#jaipur-catalog-filters [data-jaipur-cat]').forEach(chip => {
       chip.addEventListener('click', () => {
         jaipurCatalogFilter.category = chip.getAttribute('data-jaipur-cat') || 'all';
+        jaipurCatalogFilter.expanded = false;
         document.querySelectorAll('#jaipur-catalog-filters [data-jaipur-cat]').forEach(c => {
           const active = c === chip;
           c.classList.toggle('active', active);
@@ -2821,6 +2909,11 @@
         });
         renderJaipurCatalogCards();
       });
+    });
+
+    document.getElementById('btn-jaipur-catalog-more')?.addEventListener('click', () => {
+      jaipurCatalogFilter.expanded = !jaipurCatalogFilter.expanded;
+      renderJaipurCatalogCards();
     });
 
     document.querySelectorAll('.itinerary-template-btn').forEach(btn => {
@@ -2843,6 +2936,7 @@
     document.getElementById('btn-reset-jaipur-catalog')?.addEventListener('click', () => {
       jaipurCatalogFilter.category = 'all';
       jaipurCatalogFilter.query = '';
+      jaipurCatalogFilter.expanded = false;
       if (jaipurSearchInput) jaipurSearchInput.value = '';
       if (jaipurSearchBar) {
         jaipurSearchBar.root.setAttribute('data-has-query', 'false');
@@ -4132,6 +4226,7 @@
         if (titleEl) titleEl.textContent = 'Create a New Trip';
         if (submitEl) submitEl.textContent = 'Create Trip Workspace';
         if (destInput) destInput.value = destName;
+        closeTripDetailOverlay();
         openModal(modalCreateTrip);
       });
     }
@@ -4147,7 +4242,34 @@
     const searchInput = document.getElementById('trips-search-input');
     const filterTabs = document.querySelectorAll('[data-trip-filter]');
     const emptyStateEl = document.getElementById('dashboard-empty-state');
+    const detailOverlayEl = document.getElementById('my-trip-detail-overlay');
     const detailPanelEl = document.getElementById('my-trip-detail-panel');
+    const btnDetailClose = document.getElementById('btn-detail-close');
+
+    function openTripDetailOverlay() {
+      if (!detailOverlayEl) return;
+      detailOverlayEl.hidden = false;
+      document.body.style.overflow = 'hidden';
+      detailPanelEl?.focus?.();
+    }
+
+    function closeTripDetailOverlay() {
+      if (!detailOverlayEl) return;
+      detailOverlayEl.hidden = true;
+      document.body.style.overflow = '';
+    }
+
+    if (btnDetailClose) {
+      btnDetailClose.addEventListener('click', closeTripDetailOverlay);
+    }
+    if (detailOverlayEl) {
+      detailOverlayEl.addEventListener('click', e => {
+        if (e.target === detailOverlayEl) closeTripDetailOverlay();
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !detailOverlayEl.hidden) closeTripDetailOverlay();
+      });
+    }
     const detailContentEl = document.getElementById('trip-detail-content');
     const detailTabs = document.querySelectorAll('[data-detail-tab]');
     const btnDetailContinue = document.getElementById('btn-detail-continue');
@@ -4410,6 +4532,7 @@
         card.addEventListener('click', function () {
           syncActiveTripUI(trip.id);
           renderMyTrips();
+          openTripDetailOverlay();
         });
         tripsContainer.appendChild(card);
       });
@@ -4487,6 +4610,7 @@
             renderActiveTripItineraryList(null);
           }
 
+          closeTripDetailOverlay();
           renderMyTrips();
           if (typeof window.__yatraRenderDashboard === 'function') window.__yatraRenderDashboard();
           if (typeof window.__yatraRenderAchievements === 'function') window.__yatraRenderAchievements();
@@ -4497,15 +4621,6 @@
         } finally {
           btnDetailDelete.disabled = false;
         }
-      });
-    }
-
-    const btnDetailExport = document.getElementById('btn-detail-export');
-    if (btnDetailExport) {
-      btnDetailExport.addEventListener('click', () => {
-        const trip = state.trips.find(t => t.id === state.activeTripId);
-        if (!trip) return;
-        openShareDialog(trip, btnDetailExport, { showJsonExport: true });
       });
     }
 
@@ -4676,50 +4791,181 @@
       setTimeout(() => URL.revokeObjectURL(url), 1500);
     }
 
-    const btnItineraryDownload = document.getElementById('btn-itinerary-download');
-    if (btnItineraryDownload) {
-      btnItineraryDownload.addEventListener('click', () => {
-        const trip = state.trips.find(t => t.id === state.activeTripId);
-        const { optionTitle, stops } = getSelectedItineraryPayload(trip);
-        if (!trip || stops.length === 0) {
-          showToast('Select or generate an itinerary first.');
-          return;
-        }
-        const pdfBlob = buildItineraryPdfBlob(trip, stops, optionTitle);
-        const filename = getPdfFilename(trip);
-        triggerPdfDownload(pdfBlob, filename);
-        showToast(`Downloaded PDF (${optionTitle || 'Selected Itinerary'}).`);
-      });
-    }
+    const itineraryDlHost = document.getElementById('itinerary-download-host');
+    const itineraryDlBtnApi = (itineraryDlHost && window.YatraDownloadButton)
+      ? window.YatraDownloadButton.create(itineraryDlHost, {
+          label: 'Download',
+          ariaLabel: 'Download itinerary',
+          hasMenu: true,
+          onTrigger: (triggerBtn) => {
+            const trip = state.trips.find(t => t.id === state.activeTripId);
+            const { stops } = getSelectedItineraryPayload(trip);
+            if (!trip || stops.length === 0) {
+              showToast('Select or generate an itinerary first.');
+              return;
+            }
+            openDownloadMenu(trip, triggerBtn);
+          },
+        })
+      : null;
 
-    const btnItineraryShare = document.getElementById('btn-itinerary-share');
-    if (btnItineraryShare) {
-      btnItineraryShare.addEventListener('click', async () => {
-        const trip = state.trips.find(t => t.id === state.activeTripId);
-        const { optionTitle, stops } = getSelectedItineraryPayload(trip);
-        if (!trip || stops.length === 0) {
-          showToast('Select or generate an itinerary first.');
-          return;
-        }
-        const pdfBlob = buildItineraryPdfBlob(trip, stops, optionTitle);
-        const filename = getPdfFilename(trip);
+    if (itineraryDlBtnApi?.triggerBtn) {
+      itineraryDlBtnApi.triggerBtn.id = 'btn-itinerary-download';
+    }
+    window.__yatraSetDownloadBtnDisabled = (disabled, tip) => {
+      itineraryDlBtnApi?.setDisabled(disabled, tip);
+    };
+
+    function openManageShareLinksModal(trip) {
+      let bd = document.getElementById('ys-manage-links-bd');
+      if (!bd) {
+        bd = document.createElement('div');
+        bd.id = 'ys-manage-links-bd';
+        bd.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:1060;';
+        document.body.appendChild(bd);
+      }
+      bd.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-labelledby="ys-ml-title" style="width:min(520px,100%);max-height:88vh;overflow-y:auto;background:#fff;border:1.5px solid rgba(16,55,40,0.16);box-shadow:0 16px 36px rgba(16,55,40,0.18);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <h3 id="ys-ml-title" style="margin:0;font-size:1.05rem;font-weight:800;color:#102a20;">Manage Share Links</h3>
+            <button type="button" class="btn btn-secondary" id="ys-ml-close" style="min-height:32px;padding:4px 10px;">Close</button>
+          </div>
+          <p style="margin:0;font-size:0.83rem;color:#52675d;">Shared links show only your itinerary — never personal details, booking IDs, payment data, or notes.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input type="text" id="ys-ml-label" class="modal-input" placeholder="Optional label (e.g. Family)" style="flex:1;min-width:130px;min-height:36px;" maxlength="60">
+            <select id="ys-ml-expiry" class="modal-input" style="width:auto;min-height:36px;" aria-label="Link expiry">
+              <option value="0">Never expires</option>
+              <option value="1">Expires in 24h</option>
+              <option value="7" selected>Expires in 7 days</option>
+              <option value="30">Expires in 30 days</option>
+            </select>
+            <button type="button" class="btn btn-primary" id="ys-ml-create" style="min-height:36px;">Create Link</button>
+          </div>
+          <div id="ys-ml-list" style="display:flex;flex-direction:column;gap:8px;font-size:0.84rem;" aria-live="polite">
+            <span style="color:#52675d;">Loading active links...</span>
+          </div>
+        </div>
+      `;
+      bd.hidden = false;
+      const closeModal = () => { bd.hidden = true; bd.innerHTML = ''; };
+      bd.querySelector('#ys-ml-close')?.addEventListener('click', closeModal);
+      bd.addEventListener('click', e => { if (e.target === bd) closeModal(); });
+
+      async function refreshLinks() {
+        const listEl = bd.querySelector('#ys-ml-list');
+        if (!listEl) return;
         try {
-          const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-          if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [pdfFile] }))) {
-            await navigator.share({
-              title: `${trip.name || 'YatraSathi Trip'} Itinerary`,
-              text: `YatraSathi PDF Itinerary (${optionTitle || 'Selected Plan'})`,
-              files: [pdfFile]
-            });
-            showToast('Shared itinerary PDF.');
+          const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`);
+          const links = Array.isArray(res.links) ? res.links : [];
+          if (!links.length) {
+            listEl.innerHTML = '<span style="color:#52675d;">No active share links yet.</span>';
             return;
           }
+          listEl.innerHTML = links.map(l => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid rgba(16,55,40,0.12);border-radius:10px;background:#f7f8f3;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.label || 'Shared link')}</div>
+                <div style="font-size:0.75rem;color:#52675d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.shareUrl)}</div>
+                <div style="font-size:0.72rem;color:#52675d;">${l.expiresAt ? `Expires ${formatDateDDMMYY(l.expiresAt)}` : 'No expiry'}</div>
+              </div>
+              <button type="button" class="btn btn-secondary ys-ml-copy" data-url="${escHtml(l.shareUrl)}" style="min-height:30px;padding:3px 8px;font-size:0.76rem;">Copy</button>
+              <button type="button" class="btn btn-secondary ys-ml-revoke" data-id="${escHtml(l.id)}" style="min-height:30px;padding:3px 8px;font-size:0.76rem;color:#b91c1c;">Revoke</button>
+            </div>
+          `).join('');
+          listEl.querySelectorAll('.ys-ml-copy').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              const ok = await window.YatraShareButton?.copyWithFallback(btn.getAttribute('data-url') || '');
+              if (ok) showToast('Share link copied.');
+            });
+          });
+          listEl.querySelectorAll('.ys-ml-revoke').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              btn.disabled = true;
+              try {
+                await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links/${encodeURIComponent(btn.getAttribute('data-id'))}`, { method: 'DELETE' });
+                showToast('Share link revoked.');
+                await refreshLinks();
+              } catch (err) {
+                showToast(err.message || 'Could not revoke link.');
+                btn.disabled = false;
+              }
+            });
+          });
         } catch (err) {
-          if (err && err.name === 'AbortError') return;
+          listEl.innerHTML = `<span style="color:#b91c1c;">${escHtml(err.message || 'Could not load links.')}</span>`;
         }
-        triggerPdfDownload(pdfBlob, filename);
-        showToast('PDF downloaded (direct file share is unavailable in this browser).');
+      }
+
+      bd.querySelector('#ys-ml-create')?.addEventListener('click', async () => {
+        const btn = bd.querySelector('#ys-ml-create');
+        const label = bd.querySelector('#ys-ml-label')?.value?.trim() || '';
+        const days = Number(bd.querySelector('#ys-ml-expiry')?.value || 0);
+        btn.disabled = true;
+        try {
+          const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label, expiresInDays: days > 0 ? days : null }),
+          });
+          if (res.link?.shareUrl) {
+            await window.YatraShareButton?.copyWithFallback(res.link.shareUrl);
+          }
+          showToast('Share link created and copied.');
+          await refreshLinks();
+        } catch (err) {
+          showToast(err.message || 'Could not create share link.');
+        } finally {
+          btn.disabled = false;
+        }
       });
+
+      refreshLinks();
+    }
+
+    const itineraryShareHost = document.getElementById('itinerary-share-host');
+    const itineraryShareBtnApi = (itineraryShareHost && window.YatraShareButton)
+      ? window.YatraShareButton.create(itineraryShareHost, {
+          label: 'SHARE',
+          resolveShareData: async () => {
+            const trip = state.trips.find(t => t.id === state.activeTripId);
+            const { stops } = getSelectedItineraryPayload(trip);
+            if (!trip || stops.length === 0) {
+              showToast('Select or generate an itinerary first.');
+              return null;
+            }
+            const existing = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`);
+            const active = Array.isArray(existing.links) && existing.links[0];
+            let shareUrl = active?.shareUrl || '';
+            if (!shareUrl) {
+              const created = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ expiresInDays: 7, label: 'Quick share' }),
+              });
+              shareUrl = created.link?.shareUrl || '';
+            }
+            return {
+              url: shareUrl,
+              title: `${trip.name || 'Trip'} Itinerary — YatraSathi`,
+              text: `Check out our ${trip.destination || 'India'} itinerary on YatraSathi`,
+            };
+          },
+          onManageLinks: () => {
+            const trip = state.trips.find(t => t.id === state.activeTripId);
+            if (trip) openManageShareLinksModal(trip);
+          },
+          onError: (err) => showToast(err?.message || 'Could not create share link.'),
+        })
+      : null;
+
+    if (itineraryShareBtnApi?.triggerBtn) {
+      itineraryShareBtnApi.triggerBtn.id = 'btn-itinerary-share';
+    }
+    window.__yatraSetShareBtnDisabled = (disabled, tip) => {
+      itineraryShareBtnApi?.setDisabled(disabled, tip);
+    };
+    if (typeof window.__yatraSyncExportButtons === 'function') {
+      window.__yatraSyncExportButtons();
     }
 
     function formatItineraryAsText(trip, notesList = []) {
@@ -4943,265 +5189,31 @@
         }
       });
 
-      menu.querySelector('#ys-dl-pdf').addEventListener('click', async () => {
-        const inc = Boolean(menu.querySelector('#ys-dl-include-notes')?.checked);
-        const notesList = await fetchPersonalNotesIfChecked(trip.id, inc);
+      const startFormatDownload = (format) => {
+        const includeNotes = Boolean(menu.querySelector('#ys-dl-include-notes')?.checked);
+        const { optionTitle, stops } = getSelectedItineraryPayload(trip);
+        const slug = String(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'itinerary';
         closeMenu(true);
-        openBrandedItineraryPdf(trip, notesList);
-      });
-
-      menu.querySelector('#ys-dl-ics').addEventListener('click', () => {
-        const ics = buildItineraryIcs(trip);
-        const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
-        a.click();
-        URL.revokeObjectURL(url);
-        closeMenu(true);
-        showToast('Downloaded calendar (.ics) file.');
-      });
-
-      menu.querySelector('#ys-dl-txt').addEventListener('click', async () => {
-        const inc = Boolean(menu.querySelector('#ys-dl-include-notes')?.checked);
-        const notesList = await fetchPersonalNotesIfChecked(trip.id, inc);
-        const txt = formatItineraryAsText(trip, notesList);
-        const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`;
-        a.click();
-        URL.revokeObjectURL(url);
-        closeMenu(true);
-        showToast('Downloaded text (.txt) file.');
-      });
-    }
-
-    function openShareDialog(trip, triggerBtn, opts = {}) {
-      let bd = document.getElementById('ys-export-modal-bd');
-      if (!bd) {
-        bd = document.createElement('div');
-        bd.id = 'ys-export-modal-bd';
-        bd.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:500;';
-        document.body.appendChild(bd);
-      }
-      if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
-      const canWebShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-      bd.innerHTML = `
-        <div role="dialog" aria-modal="true" aria-labelledby="ys-exp-title" style="width:min(540px,100%);max-height:90vh;overflow-y:auto;background:var(--color-surface-default);border:2px solid var(--color-brand-ink);box-shadow:var(--shadow-sticker);border-radius:var(--radius-lg);padding:20px;display:flex;flex-direction:column;gap:14px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-            <h3 id="ys-exp-title" style="margin:0;font-family:var(--font-display);">Share Itinerary</h3>
-            <button type="button" class="btn btn-secondary" id="ys-exp-close" style="min-height:32px;padding:4px 10px;">Close</button>
-          </div>
-          <p style="margin:0;font-size:0.85rem;color:var(--color-text-secondary);">
-            Shared links show only your itinerary — never personal details, booking IDs, payment data, or personal notes.
-          </p>
-
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            <div style="font-weight:700;font-size:0.92rem;">Shareable Link</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <input type="text" id="ys-ds-link-label" class="modal-input" placeholder="Optional label (e.g. Family)" style="flex:1;min-width:140px;min-height:38px;" maxlength="60">
-              <select id="ys-ds-link-expiry" class="modal-input" style="width:auto;min-height:38px;" aria-label="Link expiry">
-                <option value="0">Never expires</option>
-                <option value="1">Expires in 24h</option>
-                <option value="7" selected>Expires in 7 days</option>
-                <option value="30">Expires in 30 days</option>
-              </select>
-              <button type="button" class="btn btn-primary" id="ys-ds-create-link" style="min-height:38px;">Create &amp; Copy Link</button>
-            </div>
-            <div id="ys-ds-links-list" style="display:flex;flex-direction:column;gap:8px;font-size:0.84rem;" aria-live="polite">
-              <span style="color:var(--color-text-secondary);">Loading active links...</span>
-            </div>
-          </div>
-
-          <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <span style="font-weight:700;font-size:0.88rem;margin-right:auto;">Quick Share:</span>
-            <button type="button" class="btn btn-secondary" id="ys-ds-copy-text" style="min-height:36px;">Copy Text</button>
-            <button type="button" class="btn btn-secondary" id="ys-ds-whatsapp" style="min-height:36px;">WhatsApp</button>
-            <button type="button" class="btn btn-secondary" id="ys-ds-email" style="min-height:36px;">Email</button>
-            ${canWebShare ? '<button type="button" class="btn btn-secondary" id="ys-ds-webshare" style="min-height:36px;">More Options</button>' : ''}
-          </div>
-
-          ${opts.showJsonExport ? `
-          <div style="border-top:1px solid var(--color-border-subtle);padding-top:12px;display:flex;flex-direction:column;gap:8px;">
-            <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;font-weight:600;cursor:pointer;">
-              <input type="checkbox" id="ys-exp-include-notes">
-              <span>Include my notes (personal JSON download only)</span>
-            </label>
-            <button type="button" class="btn btn-secondary" id="ys-exp-dl-btn" style="align-self:flex-start;">Download Trip JSON</button>
-          </div>` : ''}
-        </div>
-      `;
-      bd.hidden = false;
-      const closeBtn = bd.querySelector('#ys-exp-close');
-      closeBtn?.focus();
-      const closeExp = () => {
-        bd.hidden = true;
-        bd.innerHTML = '';
-        document.removeEventListener('keydown', onEsc);
-        if (triggerBtn) {
-          triggerBtn.setAttribute('aria-expanded', 'false');
-          triggerBtn.focus();
-        }
-      };
-      const onEsc = e => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          closeExp();
-        }
-      };
-      document.addEventListener('keydown', onEsc);
-      closeBtn.addEventListener('click', closeExp);
-
-      let activeLinksCache = [];
-
-      async function loadActiveLinks() {
-        const listEl = bd.querySelector('#ys-ds-links-list');
-        if (!listEl) return;
-        try {
-          const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`);
-          activeLinksCache = Array.isArray(res.links) ? res.links : [];
-          if (activeLinksCache.length === 0) {
-            listEl.innerHTML = '<span style="color:var(--color-text-secondary);">No active share links yet.</span>';
-            return;
-          }
-          listEl.innerHTML = activeLinksCache.map(l => `
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1.5px solid var(--color-border-subtle);border-radius:8px;background:var(--color-surface-subtle);">
-              <div style="min-width:0;flex:1;">
-                <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.label || 'Shared link')}</div>
-                <div style="font-size:0.76rem;color:var(--color-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(l.shareUrl)}</div>
-                <div style="font-size:0.74rem;color:var(--color-text-secondary);">${l.expiresAt ? `Expires ${formatDateDDMMYY(l.expiresAt)}` : 'No expiry'}</div>
-              </div>
-              <button type="button" class="btn btn-secondary ys-ds-copy-link" data-url="${escHtml(l.shareUrl)}" style="min-height:30px;padding:3px 8px;font-size:0.78rem;">Copy</button>
-              <button type="button" class="btn btn-secondary ys-ds-revoke-link" data-id="${escHtml(l.id)}" style="min-height:30px;padding:3px 8px;font-size:0.78rem;color:#B91C1C;">Revoke</button>
-            </div>
-          `).join('');
-          listEl.querySelectorAll('.ys-ds-copy-link').forEach(btn => {
-            btn.addEventListener('click', async () => {
-              const u = btn.getAttribute('data-url') || '';
-              await navigator.clipboard.writeText(u).catch(() => {});
-              showToast('Share link copied to clipboard.');
-            });
-          });
-          listEl.querySelectorAll('.ys-ds-revoke-link').forEach(btn => {
-            btn.addEventListener('click', async () => {
-              const linkId = btn.getAttribute('data-id');
-              btn.disabled = true;
-              try {
-                await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' });
-                showToast('Share link revoked.');
-                await loadActiveLinks();
-              } catch (err) {
-                showToast(err.message || 'Could not revoke link.');
-                btn.disabled = false;
-              }
-            });
-          });
-        } catch (err) {
-          listEl.innerHTML = `<span style="color:#B91C1C;">${escHtml(err.message || 'Could not load links.')}</span>`;
-        }
-      }
-
-      async function getOrCreateShareUrl() {
-        if (activeLinksCache.length > 0) return activeLinksCache[0].shareUrl;
-        const created = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expiresInDays: 7, label: 'Quick share' })
-        });
-        await loadActiveLinks();
-        return created.link?.shareUrl || '';
-      }
-
-      loadActiveLinks();
-
-      bd.querySelector('#ys-ds-copy-text').addEventListener('click', async () => {
-        await navigator.clipboard.writeText(formatItineraryAsText(trip)).catch(() => {});
-        showToast('Itinerary copied as text.');
-      });
-
-      bd.querySelector('#ys-ds-create-link').addEventListener('click', async () => {
-        const btn = bd.querySelector('#ys-ds-create-link');
-        const label = bd.querySelector('#ys-ds-link-label')?.value?.trim() || '';
-        const days = Number(bd.querySelector('#ys-ds-link-expiry')?.value || 0);
-        btn.disabled = true;
-        try {
-          const res = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/share-links`, {
+        if (itineraryDlBtnApi) {
+          itineraryDlBtnApi.startDownload({
+            url: `${getApiBase()}/api/workspace/trips/${encodeURIComponent(trip.id)}/download`,
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ label, expiresInDays: days > 0 ? days : null })
+            headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+            body: JSON.stringify({
+              format,
+              includeNotes,
+              optionTitle: optionTitle || '',
+              selectedRouteSummary: trip.selectedRouteSummary || optionTitle || '',
+              stops,
+            }),
+            filename: `${slug}.${format}`,
           });
-          if (res.link?.shareUrl) {
-            await navigator.clipboard.writeText(res.link.shareUrl).catch(() => {});
-          }
-          showToast('Share link created and copied.');
-          await loadActiveLinks();
-        } catch (err) {
-          showToast(err.message || 'Could not create share link.');
-        } finally {
-          btn.disabled = false;
         }
-      });
+      };
 
-      bd.querySelector('#ys-ds-whatsapp').addEventListener('click', async () => {
-        try {
-          const shareUrl = await getOrCreateShareUrl();
-          const msg = `Check out our ${trip.name || 'trip'} itinerary on YatraSathi: ${shareUrl}`;
-          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
-        } catch (err) {
-          showToast(err.message || 'Could not prepare WhatsApp share.');
-        }
-      });
-
-      bd.querySelector('#ys-ds-email').addEventListener('click', async () => {
-        try {
-          const shareUrl = await getOrCreateShareUrl();
-          const subject = `${trip.name || 'Trip'} Itinerary — YatraSathi`;
-          const body = `Here is our itinerary for ${trip.destination || 'our trip'}:\n\n${shareUrl}\n\n${formatItineraryAsText(trip)}`;
-          window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-        } catch (err) {
-          showToast(err.message || 'Could not prepare email share.');
-        }
-      });
-
-      const webShareBtn = bd.querySelector('#ys-ds-webshare');
-      if (webShareBtn) {
-        webShareBtn.addEventListener('click', async () => {
-          try {
-            const shareUrl = await getOrCreateShareUrl();
-            await navigator.share({
-              title: `${trip.name || 'Trip'} — YatraSathi`,
-              text: `Itinerary for ${trip.destination || 'our trip'}`,
-              url: shareUrl
-            });
-          } catch (err) {
-            if (err && err.name !== 'AbortError') showToast(err.message || 'Share cancelled.');
-          }
-        });
-      }
-
-      const jsonDlBtn = bd.querySelector('#ys-exp-dl-btn');
-      if (jsonDlBtn) {
-        jsonDlBtn.addEventListener('click', async () => {
-          const inc = bd.querySelector('#ys-exp-include-notes')?.checked ? '1' : '0';
-          try {
-            const data = await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}/export?includeNotes=${inc}`);
-            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${(trip.name || 'trip').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
-            closeExp();
-            showToast(inc === '1' ? 'Downloaded trip with your personal notes.' : 'Downloaded trip (personal notes excluded).');
-          } catch (err) {
-            showToast(err.message || 'Could not export trip.');
-          }
-        });
-      }
+      menu.querySelector('#ys-dl-pdf').addEventListener('click', () => startFormatDownload('pdf'));
+      menu.querySelector('#ys-dl-ics').addEventListener('click', () => startFormatDownload('ics'));
+      menu.querySelector('#ys-dl-txt').addEventListener('click', () => startFormatDownload('txt'));
     }
 
     detailTabs.forEach(tab => {
@@ -5248,6 +5260,7 @@
         if (endEl) endEl.value = trip.endDate || '';
         if (travEl) travEl.value = trip.travelers || 1;
         if (budgEl) budgEl.value = trip.budget || 0;
+        closeTripDetailOverlay();
         openModal(modalCreateTrip);
       });
     }
@@ -6523,6 +6536,20 @@
         showStatus(passStatusEl, 'Offline Mode: Deleting your account requires internet connectivity.', true);
         return;
       }
+      const otpHost = document.getElementById('delete-otp-reauth-host');
+      const otpTokenEl = document.getElementById('delete-otp-reauth-token');
+      if (otpTokenEl) otpTokenEl.value = '';
+      if (otpHost && window.YatraOtpVerify) {
+        window.YatraOtpVerify.create(otpHost, {
+          purpose: 'delete_account',
+          title: 'Verify identity before deleting account',
+          email: state.userEmail || '',
+          onSuccess: ({ reauthToken }) => {
+            if (otpTokenEl) otpTokenEl.value = reauthToken || '';
+            if (btnConfirmDelete) btnConfirmDelete.focus();
+          },
+        });
+      }
       if (deletePasswordInput) deletePasswordInput.value = '';
       if (deleteConfirmInput) deleteConfirmInput.value = '';
       if (deleteStatusEl) {
@@ -6602,9 +6629,9 @@
         }
         const usesPassword = state.userHasPassword !== false;
         const currentPassword = deletePasswordInput ? deletePasswordInput.value : '';
-        if (usesPassword && !currentPassword) {
-          showStatus(deleteStatusEl, 'Please enter your current password to confirm.', true);
-          if (deletePasswordInput) deletePasswordInput.focus();
+        const reauthToken = document.getElementById('delete-otp-reauth-token')?.value || '';
+        if (!reauthToken && usesPassword && !currentPassword) {
+          showStatus(deleteStatusEl, 'Complete verification code or enter your current password to confirm.', true);
           return;
         }
         const confirmText = deleteConfirmInput ? deleteConfirmInput.value.trim() : '';
@@ -6619,7 +6646,7 @@
         try {
           await apiFetch('/api/workspace/account', {
             method: 'DELETE',
-            body: JSON.stringify({ confirmText, currentPassword })
+            body: JSON.stringify({ confirmText, currentPassword, reauthToken: reauthToken || undefined })
           });
           clearAllUserStorage();
           state.isAuthenticated = false;
@@ -7127,7 +7154,6 @@
                     <button type="button" class="ys-post-menu-item ys-post-edit" data-post-id="${esc(p.id)}" role="menuitem">Edit</button>
                     <button type="button" class="ys-post-menu-item is-danger ys-post-del" data-post-id="${esc(p.id)}" role="menuitem">Delete</button>
                   ` : ''}
-                  <button type="button" class="ys-post-menu-item ys-post-share" data-post-id="${esc(p.id)}" role="menuitem">Copy Link</button>
                   <button type="button" class="ys-post-menu-item ys-post-report" data-post-id="${esc(p.id)}" role="menuitem">Report</button>
                 </div>
               </div>
@@ -7153,10 +7179,7 @@
               <svg width="15" height="15" viewBox="0 0 24 24" fill="${p.savedByMe ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
               <span>${p.savedByMe ? 'Saved' : 'Save'}</span>
             </button>
-            <button type="button" ${previewDisAttr} class="ys-action-pill ys-post-share" data-post-id="${esc(p.id)}">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-              <span>Share</span>
-            </button>
+            ${!isPreview ? `<div class="ys-post-share-host" data-post-id="${esc(p.id)}"></div>` : ''}
             <button type="button" ${previewDisAttr} class="ys-action-pill ys-post-report" data-post-id="${esc(p.id)}">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
               <span>Report</span>
@@ -7242,6 +7265,22 @@
       }
       if (loadMoreBtn) {
         loadMoreBtn.style.display = feedHasMore ? 'inline-flex' : 'none';
+      }
+      if (window.YatraShareButton) {
+        feedEl.querySelectorAll('.ys-post-share-host').forEach(host => {
+          if (host.dataset.shareMounted === '1') return;
+          host.dataset.shareMounted = '1';
+          const pid = host.getAttribute('data-post-id');
+          window.YatraShareButton.create(host, {
+            compact: true,
+            label: 'Share',
+            resolveShareData: async () => {
+              const res = await apiFetch(`/api/reviews/posts/${encodeURIComponent(pid)}/share-link`, { method: 'POST' });
+              return { url: res.shareUrl, title: res.title, text: res.text };
+            },
+            onError: err => showToast(err?.message || 'Could not create share link.'),
+          });
+        });
       }
       setupVideoAutoplay();
     }
@@ -7391,15 +7430,6 @@
           } catch {}
           renderFeedPreview(false);
         }
-        return;
-      }
-
-      const shareBtn = e.target.closest('.ys-post-share');
-      if (shareBtn) {
-        const pid = shareBtn.getAttribute('data-post-id');
-        const link = `${window.location.origin}/app.html?post=${encodeURIComponent(pid)}#section-trip-reviews`;
-        await navigator.clipboard.writeText(link).catch(() => {});
-        showToast('Post link copied to clipboard.');
         return;
       }
 
@@ -7687,278 +7717,6 @@
         })
         .catch(err => setFormStatus(err.message || 'Review invite link is invalid or expired.', true));
     }
-  }
-
-  function _unusedLegacyInitTripReviews() {
-    const formEl = document.getElementById('form-trip-review');
-    const headingEl = document.getElementById('review-form-heading');
-    const editIdEl = document.getElementById('review-edit-id');
-    const tripSelectEl = document.getElementById('review-trip-select');
-    const titleEl = document.getElementById('review-title');
-    const locationEl = document.getElementById('review-location');
-    const ratingEl = document.getElementById('review-rating');
-    const bodyEl = document.getElementById('review-body');
-    const photoInput = document.getElementById('review-photo-input');
-    const photoPreviewWrap = document.getElementById('review-photo-preview-wrap');
-    const photoPreviewImg = document.getElementById('review-photo-preview');
-    const removePhotoBtn = document.getElementById('btn-remove-review-photo');
-    const statusEl = document.getElementById('review-form-status');
-    const submitBtn = document.getElementById('btn-submit-review');
-    const cancelEditBtn = document.getElementById('btn-cancel-review-edit');
-    const feedEl = document.getElementById('trip-reviews-feed');
-    const countBadgeEl = document.getElementById('reviews-count-badge');
-    const googleLinkEl = document.getElementById('link-google-review');
-
-    if (!formEl || !feedEl) return;
-
-    const MAX_PHOTO_BYTES = 250 * 1024;
-    const ALLOWED_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-    let pendingPhotoDataUrl = null;
-    let photoTouched = false;
-
-    function setFormStatus(msg, isError) {
-      if (!statusEl) return;
-      statusEl.textContent = msg;
-      statusEl.style.color = isError ? 'var(--color-state-error)' : 'var(--color-state-success)';
-      statusEl.style.fontWeight = '700';
-    }
-
-    function updateGoogleReviewLink() {
-      if (!googleLinkEl) return;
-      const loc = (locationEl && locationEl.value.trim()) ||
-        (state.trips.find(t => t.id === state.activeTripId)?.destination) ||
-        'India Travel';
-      googleLinkEl.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc)}`;
-    }
-
-    function syncTripOptions() {
-      if (!tripSelectEl) return;
-      const cur = tripSelectEl.value;
-      tripSelectEl.innerHTML = '<option value="">General Travel Review</option>' +
-        (state.trips || []).map(t => `<option value="${escapeHtmlAttr(t.id)}">${escapeHtmlAttr(t.name)} (${escapeHtmlAttr(t.destination)})</option>`).join('');
-      if (cur) tripSelectEl.value = cur;
-    }
-
-    function resetReviewForm() {
-      if (editIdEl) editIdEl.value = '';
-      if (headingEl) headingEl.textContent = 'Write a Private Trip Review';
-      if (submitBtn) submitBtn.textContent = 'Save Private Review';
-      if (cancelEditBtn) cancelEditBtn.style.display = 'none';
-      formEl.reset();
-      pendingPhotoDataUrl = null;
-      photoTouched = false;
-      if (photoPreviewWrap) photoPreviewWrap.style.display = 'none';
-      if (photoPreviewImg) photoPreviewImg.removeAttribute('src');
-      updateGoogleReviewLink();
-    }
-
-    if (locationEl) locationEl.addEventListener('input', updateGoogleReviewLink);
-
-    if (photoInput) {
-      photoInput.addEventListener('change', function () {
-        const file = photoInput.files && photoInput.files[0];
-        if (!file) return;
-        if (!ALLOWED_MIMES.has(file.type)) {
-          setFormStatus('Only JPEG, PNG, or WebP photos are supported. Videos and reels are not supported.', true);
-          photoInput.value = '';
-          return;
-        }
-        if (file.size > MAX_PHOTO_BYTES) {
-          setFormStatus('Photo must be 250 KB or smaller for free D1 storage.', true);
-          photoInput.value = '';
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-          pendingPhotoDataUrl = typeof reader.result === 'string' ? reader.result : null;
-          photoTouched = true;
-          if (pendingPhotoDataUrl && photoPreviewImg && photoPreviewWrap) {
-            photoPreviewImg.src = pendingPhotoDataUrl;
-            photoPreviewWrap.style.display = 'block';
-          }
-          setFormStatus('', false);
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    if (removePhotoBtn) {
-      removePhotoBtn.addEventListener('click', () => {
-        pendingPhotoDataUrl = null;
-        photoTouched = true;
-        if (photoInput) photoInput.value = '';
-        if (photoPreviewWrap) photoPreviewWrap.style.display = 'none';
-        if (photoPreviewImg) photoPreviewImg.removeAttribute('src');
-      });
-    }
-
-    if (cancelEditBtn) {
-      cancelEditBtn.addEventListener('click', () => {
-        resetReviewForm();
-        setFormStatus('', false);
-      });
-    }
-
-    function renderReviewsFeed() {
-      syncTripOptions();
-      updateGoogleReviewLink();
-      const reviews = Array.isArray(state.reviews) ? state.reviews : [];
-      if (countBadgeEl) countBadgeEl.textContent = `${reviews.length} Review${reviews.length === 1 ? '' : 's'}`;
-
-      if (!reviews.length) {
-        feedEl.innerHTML = '<div class="empty-state-card" style="padding: var(--space-lg);"><h3 class="empty-state-title">No private reviews yet</h3><p class="empty-state-desc">Write a reflection or memory from your trip on the left. Only your account can see these reviews.</p></div>';
-        return;
-      }
-
-      feedEl.innerHTML = reviews.map(rev => {
-        const stars = '★'.repeat(Math.max(1, Math.min(5, rev.rating || 5))) + '☆'.repeat(5 - Math.max(1, Math.min(5, rev.rating || 5)));
-        const dateStr = rev.createdAt ? new Date(rev.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent';
-        const linkedTrip = rev.tripId ? (state.trips.find(t => t.id === rev.tripId)?.name || '') : '';
-        return `
-          <article class="widget-card" data-review-id="${escapeHtmlAttr(rev.id)}" style="padding: 16px; border: 1px solid var(--color-border-subtle); box-shadow: none;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 8px;">
-              <div>
-                <h3 style="font-size: 1rem; margin: 0 0 4px;">${escapeHtmlAttr(rev.title)}</h3>
-                <div style="font-size: 0.75rem; color: var(--color-text-muted);">
-                  ${rev.location ? `${escapeHtmlAttr(rev.location)} • ` : ''}${linkedTrip ? `${escapeHtmlAttr(linkedTrip)} • ` : ''}${dateStr}
-                </div>
-              </div>
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span class="badge badge-teal" style="font-size: 0.6875rem;">Private</span>
-                <span style="color: var(--color-brand-saffron); font-weight: 700; letter-spacing: 1px;" aria-label="Rated ${rev.rating} out of 5">${stars}</span>
-              </div>
-            </div>
-            <p style="font-size: 0.875rem; color: var(--color-text-secondary); line-height: 1.55; margin: 0 0 12px; white-space: pre-wrap;">${escapeHtmlAttr(rev.body)}</p>
-            ${rev.photoDataUrl ? `<img src="${escapeHtmlAttr(rev.photoDataUrl)}" alt="Trip review attachment" style="width: 100%; max-height: 260px; object-fit: cover; border-radius: var(--radius-sm); margin-bottom: 12px; border: 1px solid var(--color-border-subtle);">` : ''}
-            <div style="display: flex; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--color-border-subtle); padding-top: 10px;">
-              <button type="button" class="btn btn-secondary btn-edit-review" style="min-height: 34px; padding: 4px 12px; font-size: 0.8125rem;">Edit</button>
-              <button type="button" class="btn btn-secondary btn-delete-review" style="min-height: 34px; padding: 4px 12px; font-size: 0.8125rem; color: var(--color-state-error); border-color: var(--color-state-error);">Delete</button>
-            </div>
-          </article>
-        `;
-      }).join('');
-    }
-
-    window.__yatraRenderReviews = renderReviewsFeed;
-
-    feedEl.addEventListener('click', async function (e) {
-      const card = e.target.closest('[data-review-id]');
-      if (!card) return;
-      const reviewId = card.getAttribute('data-review-id');
-      const rev = (state.reviews || []).find(r => r.id === reviewId);
-      if (!rev) return;
-
-      if (e.target.closest('.btn-edit-review')) {
-        if (editIdEl) editIdEl.value = rev.id;
-        if (headingEl) headingEl.textContent = 'Edit Private Trip Review';
-        if (submitBtn) submitBtn.textContent = 'Update Private Review';
-        if (cancelEditBtn) cancelEditBtn.style.display = 'inline-flex';
-        if (tripSelectEl) tripSelectEl.value = rev.tripId || '';
-        if (titleEl) titleEl.value = rev.title || '';
-        if (locationEl) locationEl.value = rev.location || '';
-        if (ratingEl) ratingEl.value = String(rev.rating || 5);
-        if (bodyEl) bodyEl.value = rev.body || '';
-        pendingPhotoDataUrl = rev.photoDataUrl || null;
-        photoTouched = false;
-        if (rev.photoDataUrl && photoPreviewImg && photoPreviewWrap) {
-          photoPreviewImg.src = rev.photoDataUrl;
-          photoPreviewWrap.style.display = 'block';
-        } else if (photoPreviewWrap) {
-          photoPreviewWrap.style.display = 'none';
-        }
-        updateGoogleReviewLink();
-        if (titleEl) titleEl.focus();
-        return;
-      }
-
-      if (e.target.closest('.btn-delete-review')) {
-        if (!confirm('Delete this private trip review permanently?')) return;
-        if (state.isAuthenticated) {
-          try {
-            await apiFetch(`/api/workspace/reviews/${encodeURIComponent(reviewId)}`, { method: 'DELETE' });
-          } catch (err) {
-            setFormStatus(err.message || 'Could not delete review.', true);
-            return;
-          }
-        }
-        state.reviews = (state.reviews || []).filter(r => r.id !== reviewId);
-        renderReviewsFeed();
-        showToast('Private trip review deleted.');
-      }
-    });
-
-    formEl.addEventListener('submit', async function (e) {
-      e.preventDefault();
-      if (state.isOffline) {
-        setFormStatus('Offline Mode: Saving trip reviews requires internet connectivity.', true);
-        return;
-      }
-      const editId = editIdEl ? editIdEl.value.trim() : '';
-      const title = titleEl ? titleEl.value.trim() : '';
-      const location = locationEl ? locationEl.value.trim() : '';
-      const rating = ratingEl ? parseInt(ratingEl.value, 10) : 5;
-      const body = bodyEl ? bodyEl.value.trim() : '';
-      const tripId = tripSelectEl && tripSelectEl.value ? tripSelectEl.value : null;
-
-      if (!title || !body) {
-        setFormStatus('Please enter a review title and review notes.', true);
-        return;
-      }
-
-      if (editId) {
-        const payload = { title, location, rating, body };
-        if (photoTouched) payload.photoDataUrl = pendingPhotoDataUrl;
-        if (state.isAuthenticated) {
-          try {
-            const res = await apiFetch(`/api/workspace/reviews/${encodeURIComponent(editId)}`, {
-              method: 'PATCH',
-              body: JSON.stringify(payload)
-            });
-            state.reviews = (state.reviews || []).map(r => (r.id === editId ? res.review : r));
-          } catch (err) {
-            setFormStatus(err.message || 'Could not update review.', true);
-            return;
-          }
-        }
-        resetReviewForm();
-        renderReviewsFeed();
-        setFormStatus('Private review updated.', false);
-        showToast('Trip review updated!');
-        return;
-      }
-
-      if (state.isAuthenticated) {
-        try {
-          const res = await apiFetch('/api/workspace/reviews', {
-            method: 'POST',
-            body: JSON.stringify({ tripId, title, location, rating, body, photoDataUrl: pendingPhotoDataUrl })
-          });
-          state.reviews = [res.review, ...(state.reviews || [])];
-        } catch (err) {
-          setFormStatus(err.message || 'Could not save review.', true);
-          return;
-        }
-      } else {
-        state.reviews = [{
-          id: `rev-${Date.now()}`,
-          tripId,
-          title,
-          location,
-          rating,
-          body,
-          photoDataUrl: pendingPhotoDataUrl,
-          visibility: 'private',
-          createdAt: Date.now()
-        }, ...(state.reviews || [])];
-      }
-
-      resetReviewForm();
-      renderReviewsFeed();
-      setFormStatus('Private review saved to D1.', false);
-      showToast('Private trip review saved!');
-    });
-
-    renderReviewsFeed();
   }
 
   function loadAndMountBookings(initialTab) {

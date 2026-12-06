@@ -27,3 +27,4 @@ desktop.ini
 # Scratch & Temporary Logs
 scratch/
 *.log
+dist-assets/

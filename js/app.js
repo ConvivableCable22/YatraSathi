@@ -175,6 +175,16 @@
     const forgotBtn = document.getElementById('btn-open-forgot-password');
     const forgotForm = document.getElementById('forgot-password-form');
     const adminRoleBtn = document.querySelector('[data-auth-role="admin"]');
+    const otpHost = document.getElementById('auth-otp-verify-host');
+    const resetFormEl = document.getElementById('reset-password-form');
+    if (otpHost) {
+      otpHost.style.display = 'none';
+      otpHost.innerHTML = '';
+    }
+    if (resetFormEl) {
+      resetFormEl.style.display = 'none';
+      delete resetFormEl.dataset.otpResetToken;
+    }
     if (forgotForm) forgotForm.style.display = 'none';
     if (authForm) authForm.style.display = 'block';
     if (roleLabel) roleLabel.textContent = mode === 'signin' ? 'Login as' : 'Sign up as';
@@ -391,8 +401,19 @@
               return;
             }
             if (data.user?.role === 'agent') {
-              if (data.user?.status !== 'active') {
-                window.location.href = 'agent.html';
+              const otpHost = document.getElementById('auth-otp-verify-host');
+              if (isSignUp && otpHost) {
+                await ensureOtpVerifyLoaded().catch(() => null);
+              }
+              if (isSignUp && otpHost && window.YatraOtpVerify) {
+                authForm.style.display = 'none';
+                otpHost.style.display = 'block';
+                window.YatraOtpVerify.create(otpHost, {
+                  purpose: 'agent_contact',
+                  title: 'Verify agent contact',
+                  contact: email,
+                  onSuccess: () => { window.location.href = 'agent.html'; },
+                });
                 return;
               }
               authSubmitBtn.textContent = 'Entering Agent Portal...';
@@ -439,6 +460,25 @@
             throw new Error(data.message || data.error || 'Authentication failed. Please verify your details.');
           }
 
+          const otpHost = document.getElementById('auth-otp-verify-host');
+          if (isSignUp && otpHost) {
+            await ensureOtpVerifyLoaded().catch(() => null);
+          }
+          if (isSignUp && otpHost && window.YatraOtpVerify) {
+            authForm.style.display = 'none';
+            otpHost.style.display = 'block';
+            modalTitle.textContent = 'Verify Your Email';
+            modalDesc.textContent = 'Complete email verification to unlock your workspace.';
+            window.YatraOtpVerify.create(otpHost, {
+              purpose: 'signup_verify',
+              title: 'Verify your email',
+              email,
+              onSuccess: () => {
+                window.location.href = 'app.html';
+              },
+            });
+            return;
+          }
           authSubmitBtn.textContent = 'Entering Workspace...';
           window.location.href = 'app.html';
         } catch (err) {
@@ -505,7 +545,37 @@
 
         if (btnSendReset) {
           btnSendReset.disabled = true;
-          btnSendReset.textContent = 'Processing...';
+          btnSendReset.textContent = 'Sending code...';
+        }
+        const otpHost = document.getElementById('auth-otp-verify-host');
+        if (otpHost) {
+          await ensureOtpVerifyLoaded().catch(() => null);
+        }
+        if (otpHost && window.YatraOtpVerify) {
+          forgotForm.style.display = 'none';
+          otpHost.style.display = 'block';
+          modalTitle.textContent = 'Verify Reset Code';
+          modalDesc.textContent = 'Enter the verification code sent to your email.';
+          window.YatraOtpVerify.create(otpHost, {
+            purpose: 'password_reset',
+            title: 'Verify your email',
+            email,
+            onSuccess: ({ resetToken }) => {
+              otpHost.style.display = 'none';
+              if (resetForm) {
+                resetForm.dataset.otpResetToken = resetToken || '';
+                resetForm.style.display = 'block';
+                modalTitle.textContent = 'Set a New Password';
+                modalDesc.textContent = 'Choose a strong password of at least 8 characters.';
+                document.getElementById('reset-new-password')?.focus();
+              }
+            },
+          });
+          if (btnSendReset) {
+            btnSendReset.disabled = false;
+            btnSendReset.textContent = 'Send Reset Email';
+          }
+          return;
         }
         try {
           const resp = await authFetch('/api/auth/forgot-password', {
@@ -707,9 +777,14 @@
           btnCompleteReset.textContent = 'Updating...';
         }
         try {
-          const resp = await authFetch('/api/auth/reset-password', {
+          const otpToken = resetForm.dataset.otpResetToken || '';
+          const endpoint = otpToken ? '/api/auth/complete-otp-reset' : '/api/auth/reset-password';
+          const bodyPayload = otpToken
+            ? { resetToken: otpToken, newPassword }
+            : { token: resetTokenFromUrl, newPassword };
+          const resp = await authFetch(endpoint, {
             method: 'POST',
-            body: JSON.stringify({ token: resetTokenFromUrl, newPassword })
+            body: JSON.stringify(bodyPayload)
           });
           const data = await resp.json().catch(() => ({}));
           if (resetStatusMsg) {
@@ -767,6 +842,27 @@
   }
 
   // --- 6. Toast Notification Helper ---
+  let otpModulePromise = null;
+  function ensureOtpVerifyLoaded() {
+    if (window.YatraOtpVerify) return Promise.resolve(window.YatraOtpVerify);
+    if (otpModulePromise) return otpModulePromise;
+    otpModulePromise = new Promise((resolve, reject) => {
+      if (!document.querySelector('link[href*="otp-verify.css"]')) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'css/otp-verify.css';
+        document.head.appendChild(link);
+      }
+      const s = document.createElement('script');
+      s.src = 'js/otp-verify.js';
+      s.async = true;
+      s.onload = () => resolve(window.YatraOtpVerify);
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    return otpModulePromise;
+  }
+
   function showToast(message) {
     if (!toastNotice || !toastMessage) return;
 

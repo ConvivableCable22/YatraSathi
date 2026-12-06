@@ -77,10 +77,29 @@ function showGuardScreen({ badge = 'Partner Portal', title, message, showSignIn 
         <label class="yg-field">ID / Licence Number
           <input type="text" class="yg-input" id="yg-reapply-licence" placeholder="e.g. RTDC-GUIDE-4821" required>
         </label>
+        <div id="yg-reapply-otp-host" style="margin:6px 0;"></div>
+        <input type="hidden" id="yg-reapply-otp-token" value="">
         <div id="yg-reapply-err" style="color:#b91c1c; font-size:0.82rem;" hidden></div>
-        <button type="submit" class="btn btn-primary">Resubmit Application</button>
+        <button type="submit" class="btn btn-primary" id="yg-reapply-submit" disabled>Verify Contact to Resubmit</button>
       </form>
     `;
+    const reapplyOtpHost = reapplyWrap.querySelector('#yg-reapply-otp-host');
+    const reapplyOtpTokenEl = reapplyWrap.querySelector('#yg-reapply-otp-token');
+    const reapplySubmitBtn = reapplyWrap.querySelector('#yg-reapply-submit');
+    if (reapplyOtpHost && window.YatraOtpVerify) {
+      window.YatraOtpVerify.create(reapplyOtpHost, {
+        purpose: 'agent_contact',
+        title: 'Verify agent contact',
+        contact: agentState.user?.email || '',
+        onSuccess: ({ agentContactToken }) => {
+          if (reapplyOtpTokenEl) reapplyOtpTokenEl.value = agentContactToken || 'verified';
+          if (reapplySubmitBtn) {
+            reapplySubmitBtn.disabled = false;
+            reapplySubmitBtn.textContent = 'Resubmit Application';
+          }
+        },
+      });
+    }
     reapplyWrap.querySelector('#yg-reapply-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const errEl = reapplyWrap.querySelector('#yg-reapply-err');

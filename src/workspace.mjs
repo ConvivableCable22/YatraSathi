@@ -18,6 +18,7 @@ import {
 import { generateGeminiItinerary, generateGeminiJaipurOptions, suggestJaipurPlaces } from './gemini.mjs';
 import { createAuth } from './auth.mjs';
 import { checkCsrf, writeAuditLog, hashPasswordPBKDF2, generateRandomToken, sha256Hex } from './role-auth.mjs';
+import { consumeOtpActionToken } from './otp-verify.mjs';
 import { sendTransactionalEmailDirect } from './email/dispatcher.mjs';
 
 const VALID_TRIP_STATUSES = new Set(['planning', 'upcoming', 'active', 'completed', 'archived']);
@@ -609,8 +610,27 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       .first()
       .catch(() => null);
     const hasPassword = Boolean(credAccount?.password || roleUserRow?.password_hash);
+    let otpReauthOk = false;
+    if (body.reauthToken) {
+      const consumed = await consumeOtpActionToken(db, {
+        userId,
+        sessionId: sessionUser.sessionId || sessionUser.id,
+        purpose: 'delete_account',
+        rawToken: body.reauthToken,
+        nowMs: now,
+      });
+      if (!consumed) {
+        await recordDeleteFailure();
+        return jsonResponse({
+          ok: false,
+          code: 'INVALID_REAUTH_TOKEN',
+          message: 'Verification code expired or invalid. Please verify again.'
+        }, 401);
+      }
+      otpReauthOk = true;
+    }
 
-    if (hasPassword) {
+    if (!otpReauthOk && hasPassword) {
       const currentPassword = String(body.currentPassword || '');
       if (!currentPassword) {
         return jsonResponse({
@@ -639,7 +659,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
           message: 'Incorrect password. Account deletion cancelled.'
         }, 401);
       }
-    } else {
+    } else if (!otpReauthOk) {
       const recentCutoff = now - 10 * 60 * 1000;
       const baSess = await db
         .prepare(`SELECT createdAt, updatedAt FROM session WHERE userId = ? ORDER BY updatedAt DESC LIMIT 1`)
@@ -781,7 +801,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
         .prepare(`DELETE FROM saved_destinations WHERE user_id = ? AND destination_id = ?`)
         .bind(userId, destinationId)
         .run();
-    } else {
+    } else if (!otpReauthOk) {
       await db
         .prepare(`INSERT INTO saved_destinations (user_id, destination_id, created_at) VALUES (?, ?, ?)`)
         .bind(userId, destinationId, now)
@@ -1168,7 +1188,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
             score += cost === 0 ? 30 : (cost <= 50000 ? 15 : -10);
           } else if (budgetPref === 'luxury') {
             score += cost >= 45000 ? 30 : (cost > 0 ? 15 : 0);
-          } else {
+          } else if (!otpReauthOk) {
             score += cost <= 120000 ? 10 : 0;
           }
           return { p, score, origIdx };
@@ -2107,7 +2127,243 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     return jsonResponse({ ok: true, revokedId: linkId });
   }
 
+  // Streamed Itinerary Download (POST /api/workspace/trips/:id/download)
+  const downloadTripMatch = path.match(/^\/api\/workspace\/trips\/([^/]+)\/download$/);
+  if (downloadTripMatch && method === 'POST') {
+    const tripId = decodeURIComponent(downloadTripMatch[1]);
+    const trip = await db.prepare(`SELECT * FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).first();
+    if (!trip) {
+      return jsonResponse({ ok: false, code: 'FORBIDDEN', message: 'Trip not found or access denied.' }, 403);
+    }
+    const body = await request.json().catch(() => ({}));
+    const format = ['pdf', 'ics', 'txt'].includes(body.format) ? body.format : 'pdf';
+    const includeNotes = Boolean(body.includeNotes);
+    const optionTitle = String(body.optionTitle || '').trim();
+    const routeSummary = String(body.selectedRouteSummary || trip.selected_route_summary || '').trim();
+
+    let stops = Array.isArray(body.stops) ? body.stops : [];
+    if (stops.length === 0) {
+      const dbStops = await db
+        .prepare(`SELECT day_key, title, time_label, location, notes, estimated_cost_paise FROM itinerary_items WHERE trip_id = ? ORDER BY sort_order ASC`)
+        .bind(tripId)
+        .all();
+      stops = (dbStops.results || []).map(r => ({
+        dayKey: r.day_key || 'Day 1',
+        title: r.title || 'Stop',
+        timeLabel: r.time_label || '09:00 AM',
+        location: r.location || '',
+        notes: r.notes || '',
+        estimatedCostPaise: Number(r.estimated_cost_paise || 0),
+      }));
+    }
+
+    let notesList = [];
+    if (includeNotes) {
+      const notesRes = await db
+        .prepare(`SELECT title, body FROM personal_notes WHERE trip_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 50`)
+        .bind(tripId, userId)
+        .all()
+        .catch(() => ({ results: [] }));
+      notesList = notesRes.results || [];
+    }
+
+    const baseSlug = String(trip.name || 'itinerary').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'itinerary';
+    const fmtDate = (v) => {
+      const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? `${m[3]}/${m[2]}/${m[1].slice(-2)}` : (v || 'Flexible');
+    };
+
+    if (format === 'ics') {
+      const pad2 = n => String(n).padStart(2, '0');
+      const toIcsDate = d => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`;
+      const escIcs = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+      const baseDate = trip.start_date && /^\d{4}-\d{2}-\d{2}/.test(trip.start_date)
+        ? new Date(`${trip.start_date.slice(0, 10)}T09:00:00`)
+        : new Date(Date.now() + 86400000);
+      const events = stops.map((s, idx) => {
+        const dayNumMatch = String(s.dayKey || 'Day 1').match(/\d+/);
+        const dayOffset = Math.max(0, (dayNumMatch ? Number(dayNumMatch[0]) : 1) - 1);
+        const start = new Date(baseDate.getTime() + dayOffset * 86400000 + idx * 90 * 60000);
+        const end = new Date(start.getTime() + 90 * 60000);
+        const descParts = [s.notes || 'Planned YatraSathi stop'];
+        if (routeSummary) descParts.push(`Selected Route: ${routeSummary}`);
+        else if (optionTitle) descParts.push(`Selected Plan: ${optionTitle}`);
+        return [
+          'BEGIN:VEVENT',
+          `UID:${tripId}-${idx}@yatrasathi`,
+          `DTSTAMP:${toIcsDate(new Date())}`,
+          `DTSTART:${toIcsDate(start)}`,
+          `DTEND:${toIcsDate(end)}`,
+          `SUMMARY:${escIcs(s.title || s.name || 'Itinerary Stop')}`,
+          s.location ? `LOCATION:${escIcs(s.location)}` : '',
+          `DESCRIPTION:${escIcs(descParts.join(' | '))}`,
+          'END:VEVENT',
+        ].filter(Boolean).join('\r\n');
+      });
+      const icsText = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//YatraSathi//Trip Planner//EN', ...events, 'END:VCALENDAR'].join('\r\n');
+      const bytes = new TextEncoder().encode(icsText);
+      return streamBytesResponse(bytes, 'text/calendar; charset=utf-8', `${baseSlug}.ics`);
+    }
+
+    if (format === 'txt') {
+      const lines = [
+        `${trip.name || 'YatraSathi Trip'} (${trip.destination || 'India'})`,
+        `Dates: ${fmtDate(trip.start_date)}${trip.end_date ? ` to ${fmtDate(trip.end_date)}` : ''}`,
+        `Travelers: ${trip.travelers || 2}`,
+        routeSummary ? `Selected Route: ${routeSummary}` : (optionTitle ? `Selected Plan: ${optionTitle}` : ''),
+        '',
+      ].filter((v, i, a) => v !== '' || i === a.length - 1);
+      const byDay = new Map();
+      for (const s of stops) {
+        const dk = s.dayKey || 'Day 1';
+        if (!byDay.has(dk)) byDay.set(dk, []);
+        byDay.get(dk).push(s);
+      }
+      for (const [dk, list] of byDay.entries()) {
+        lines.push(`=== ${dk} ===`);
+        list.forEach((s, i) => {
+          const costInr = Math.round((Number(s.estimatedCostPaise || 0) / 100) || Number(s.estCost || 0));
+          lines.push(`  ${i + 1}. ${s.timeLabel || s.time || ''} — ${s.title || s.name || 'Stop'}${s.location ? ` (${s.location})` : ''}${costInr > 0 ? ` [Est. INR ${costInr}]` : ''}`);
+          if (s.notes) lines.push(`     Notes: ${s.notes}`);
+        });
+        lines.push('');
+      }
+      if (includeNotes && notesList.length > 0) {
+        lines.push('=== Personal Notes ===');
+        notesList.forEach(n => lines.push(`- ${n.title ? `${n.title}: ` : ''}${n.body || ''}`));
+      }
+      const bytes = new TextEncoder().encode(lines.join('\n'));
+      return streamBytesResponse(bytes, 'text/plain; charset=utf-8', `${baseSlug}.txt`);
+    }
+
+    // PDF format
+    const pdfLines = [
+      { text: `${trip.name || 'YatraSathi Trip'} — ${trip.destination || 'India'}`, bold: true, size: 15 },
+      { text: `Dates: ${fmtDate(trip.start_date)}${trip.end_date ? ` to ${fmtDate(trip.end_date)}` : ''} | Travelers: ${trip.travelers || 2}`, size: 10 },
+      routeSummary || optionTitle ? { text: `Selected Route: ${routeSummary || optionTitle}`, bold: true, size: 10 } : null,
+      { text: ' ', size: 8 },
+    ].filter(Boolean);
+
+    const byDay = new Map();
+    for (const s of stops) {
+      const dk = s.dayKey || 'Day 1';
+      if (!byDay.has(dk)) byDay.set(dk, []);
+      byDay.get(dk).push(s);
+    }
+    for (const [dk, list] of byDay.entries()) {
+      pdfLines.push({ text: dk, bold: true, size: 12 });
+      list.forEach((s, i) => {
+        const costInr = Math.round((Number(s.estimatedCostPaise || 0) / 100) || Number(s.estCost || 0));
+        pdfLines.push({
+          text: `${i + 1}. ${s.timeLabel || s.time || ''} ${s.title || s.name || 'Stop'}${s.location ? ` (${s.location})` : ''}${costInr > 0 ? ` - Est. INR ${costInr}` : ''}`,
+          size: 10,
+        });
+      });
+      pdfLines.push({ text: ' ', size: 6 });
+    }
+    if (includeNotes && notesList.length > 0) {
+      pdfLines.push({ text: 'Personal Notes', bold: true, size: 12 });
+      notesList.forEach(n => pdfLines.push({ text: `- ${n.title ? `${n.title}: ` : ''}${n.body || ''}`, size: 10 }));
+    }
+    const pdfBytes = buildSimplePdfBytes(pdfLines);
+    return streamBytesResponse(pdfBytes, 'application/pdf', `${baseSlug}.pdf`);
+  }
+
   return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Workspace endpoint not found.' }, 404);
+}
+
+export function buildSimplePdfBytes(lines) {
+  const toAscii = (str) => String(str || '')
+    .replace(/₹/g, 'INR ')
+    .replace(/–|—/g, '-')
+    .replace(/→/g, '->')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const escPdf = (str) => toAscii(str).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const wrap = (str, maxChars = 82) => {
+    const words = toAscii(str).split(' ').filter(Boolean);
+    if (!words.length) return [' '];
+    const out = [];
+    let cur = '';
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length > maxChars) {
+        if (cur) out.push(cur);
+        cur = w;
+      } else if (!otpReauthOk) {
+        cur = (cur + ' ' + w).trim();
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+
+  const expanded = [];
+  for (const item of lines) {
+    for (const w of wrap(item.text)) {
+      expanded.push({ text: w, bold: Boolean(item.bold), size: item.size || 10 });
+    }
+  }
+
+  const pageLines = [];
+  for (let i = 0; i < expanded.length; i += 44) {
+    pageLines.push(expanded.slice(i, i + 44));
+  }
+  if (pageLines.length === 0) pageLines.push([{ text: 'YatraSathi Document', bold: true, size: 14 }]);
+
+  const objs = [];
+  const addObj = (body) => { objs.push(body); return objs.length; };
+  const fontReg = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const fontBold = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  const pageIds = [];
+
+  for (const pLines of pageLines) {
+    let y = 760;
+    const cmds = ['BT'];
+    for (const ln of pLines) {
+      const f = ln.bold ? '/F2' : '/F1';
+      cmds.push(`${f} ${ln.size} Tf 1 0 0 1 48 ${y} Tm (${escPdf(ln.text)}) Tj`);
+      y -= ln.size + 5;
+    }
+    cmds.push('ET');
+    const stream = cmds.join('\n');
+    const contentId = addObj(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    const pageId = addObj(`<< /Type /Page /Parent 0 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${fontReg} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pageId);
+  }
+
+  const pagesId = addObj(`<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
+  for (const pid of pageIds) {
+    objs[pid - 1] = objs[pid - 1].replace('/Parent 0 0 R', `/Parent ${pagesId} 0 R`);
+  }
+  const catalogId = addObj(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objs.forEach((body, idx) => {
+    offsets.push(pdf.length);
+    pdf += `${idx + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefPos = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objs.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  return new TextEncoder().encode(pdf);
+}
+
+export function streamBytesResponse(bytes, contentType, filename) {
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Length': String(bytes.byteLength),
+      'X-Download-Size': String(bytes.byteLength),
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
 async function ensureShareLinksTable(db) {

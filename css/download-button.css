@@ -1,0 +1,319 @@
+/* YatraSathi — Parachute <DownloadButton> Component */
+
+.ys-dl-btn-host {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  position: relative;
+}
+
+.ys-dl-control {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+/* Idle Round Ring Button */
+.ys-dl-trigger {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid #0d684c;
+  background: #ffffff;
+  color: #0d684c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(13, 104, 76, 0.14);
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              height 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+              border-radius 0.28s ease,
+              background 0.18s ease,
+              color 0.18s ease,
+              transform 0.14s ease,
+              box-shadow 0.18s ease;
+}
+
+.ys-dl-trigger:hover:not(:disabled) {
+  background: #e9f5ef;
+  box-shadow: 0 6px 16px rgba(13, 104, 76, 0.2);
+}
+
+.ys-dl-trigger:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ys-dl-trigger:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.ys-dl-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-color: #94a3b8;
+  color: #64748b;
+  box-shadow: none;
+}
+
+.ys-dl-trigger.has-label {
+  width: auto;
+  padding: 0 14px 0 10px;
+  gap: 8px;
+}
+
+.ys-dl-ring-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.ys-dl-trigger-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Unrolled Horizontal Progress Bar State */
+.ys-dl-progress-wrap {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 230px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 2px 2px;
+}
+
+.ys-dl-btn-host[data-state="downloading"] .ys-dl-trigger,
+.ys-dl-btn-host[data-state="complete"] .ys-dl-trigger,
+.ys-dl-btn-host[data-state="error"] .ys-dl-trigger {
+  display: none;
+}
+
+.ys-dl-btn-host[data-state="downloading"] .ys-dl-progress-wrap,
+.ys-dl-btn-host[data-state="complete"] .ys-dl-progress-wrap {
+  display: flex;
+}
+
+.ys-dl-track-row {
+  position: relative;
+  width: 100%;
+  padding-top: 26px;
+}
+
+/* Parachute + Up-Arrow / Check Rider */
+.ys-dl-rider {
+  position: absolute;
+  top: 0;
+  left: 0%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #0d684c;
+  pointer-events: none;
+  transition: left 0.16s linear;
+  white-space: nowrap;
+}
+
+.ys-dl-rider-pct {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #103728;
+  background: #e6f4ee;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(13, 104, 76, 0.2);
+}
+
+.ys-dl-parachute-svg {
+  width: 20px;
+  height: 22px;
+  display: block;
+  animation: ys-parachute-sway 1.4s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+.ys-dl-check-svg {
+  display: none;
+  width: 18px;
+  height: 18px;
+  color: #0d684c;
+}
+
+.ys-dl-btn-host[data-state="complete"] .ys-dl-parachute-svg {
+  display: none;
+}
+
+.ys-dl-btn-host[data-state="complete"] .ys-dl-check-svg {
+  display: block;
+}
+
+.ys-dl-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #dfeae3;
+  overflow: hidden;
+  animation: ys-unroll-bar 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ys-dl-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0d684c 0%, #10b981 100%);
+  transition: width 0.16s linear;
+}
+
+/* Indeterminate stream animation when Content-Length is unknown */
+.ys-dl-btn-host[data-indeterminate="true"][data-state="downloading"] .ys-dl-fill {
+  width: 42% !important;
+  animation: ys-dl-indeterminate 1.1s ease-in-out infinite;
+}
+
+.ys-dl-btn-host[data-indeterminate="true"][data-state="downloading"] .ys-dl-rider {
+  left: 50% !important;
+}
+
+.ys-dl-meta-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  text-align: center;
+}
+
+.ys-dl-cancel-btn {
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #b91c1c;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ys-dl-cancel-btn:hover {
+  color: #7f1d1d;
+}
+
+.ys-dl-complete-label {
+  display: none;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #0d684c;
+}
+
+.ys-dl-btn-host[data-state="complete"] .ys-dl-cancel-btn {
+  display: none;
+}
+
+.ys-dl-btn-host[data-state="complete"] .ys-dl-complete-label {
+  display: inline-block;
+}
+
+.ys-dl-file-meta {
+  font-size: 0.72rem;
+  color: #52675d;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Cancelled Note */
+.ys-dl-status-note {
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #52675d;
+  margin-top: 2px;
+}
+
+/* Error State */
+.ys-dl-error-wrap {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 0.78rem;
+  font-weight: 600;
+  max-width: 100%;
+}
+
+.ys-dl-btn-host[data-state="error"] .ys-dl-error-wrap {
+  display: inline-flex;
+}
+
+.ys-dl-retry-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #dc2626;
+  background: #ffffff;
+  color: #b91c1c;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ys-dl-retry-btn:hover {
+  background: #fee2e2;
+}
+
+@keyframes ys-unroll-bar {
+  from {
+    transform: scaleX(0.25);
+    opacity: 0.5;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ys-parachute-sway {
+  0%, 100% { transform: rotate(-5deg); }
+  50% { transform: rotate(5deg); }
+}
+
+@keyframes ys-dl-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(260%); }
+}
+
+@media (max-width: 420px) {
+  .ys-dl-progress-wrap {
+    width: 180px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ys-dl-trigger,
+  .ys-dl-rider,
+  .ys-dl-fill,
+  .ys-dl-track,
+  .ys-dl-parachute-svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}

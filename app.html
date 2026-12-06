@@ -13,8 +13,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css?v=20261203b">
   <link rel="stylesheet" href="css/app.css?v=20261203b">
+  <link rel="stylesheet" href="css/download-button.css">
+  <link rel="stylesheet" href="css/share-button.css">
+  <link rel="stylesheet" href="css/otp-verify.css">
   <link rel="stylesheet" href="shared/ui/search-bar.css">
-  <link rel="stylesheet" href="assets/vendor/leaflet/leaflet.css">
 </head>
 <body class="app-body">
   <!-- Skip navigation link for keyboard screen-reader users -->
@@ -600,9 +602,6 @@
                   <button class="btn btn-secondary" id="btn-detail-archive" type="button" style="min-height: 40px; padding: 8px 14px; font-size: 0.875rem;">
                     Archive Trip
                   </button>
-                  <button class="btn btn-secondary" id="btn-detail-export" type="button" style="min-height: 40px; padding: 8px 14px; font-size: 0.875rem;">
-                    Export / Share
-                  </button>
                   <button class="btn btn-secondary" id="btn-detail-delete" type="button" aria-label="Delete selected trip permanently" style="min-height: 40px; padding: 8px 14px; font-size: 0.875rem; color: var(--color-state-error); border-color: var(--color-state-error);">
                     Delete Trip
                   </button>
@@ -689,14 +688,8 @@
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
                   <span>My Trips</span>
                 </button>
-                <button class="btn btn-secondary" id="btn-itinerary-download" type="button" disabled aria-haspopup="menu" aria-expanded="false" title="Generate and save an itinerary first">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                  <span>Download</span>
-                </button>
-                <button class="btn btn-primary" id="btn-itinerary-share" type="button" disabled aria-haspopup="dialog" aria-expanded="false" title="Generate and save an itinerary first">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>
-                  <span>Share</span>
-                </button>
+                <div id="itinerary-download-host"></div>
+                <div id="itinerary-share-host"></div>
               </div>
             </div>
 
@@ -850,6 +843,13 @@
                 </div>
                 <div class="jaipur-places-grid" id="jaipur-catalog-grid" role="list" aria-label="Jaipur catalog places">
                   <!-- Populated dynamically by js/planner.js -->
+                </div>
+                <div id="jaipur-catalog-more-wrap" class="jaipur-catalog-more-wrap" hidden>
+                  <button type="button" id="btn-jaipur-catalog-more" class="jaipur-catalog-more-btn" aria-expanded="false" aria-controls="jaipur-catalog-extra-grid">
+                    <span id="jaipur-catalog-more-label">Show more places</span>
+                    <svg class="jaipur-catalog-more-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                  </button>
+                  <div class="jaipur-places-grid jaipur-catalog-extra-grid" id="jaipur-catalog-extra-grid" role="list" aria-label="More Jaipur catalog places" hidden></div>
                 </div>
                 <div id="jaipur-catalog-empty" class="empty-state-card" hidden style="margin-top: 10px;">
                   <h3 class="empty-state-title">No matching Jaipur places</h3>
@@ -1808,6 +1808,8 @@
       </ul>
 
       <form id="form-delete-account" novalidate>
+        <div id="delete-otp-reauth-host" style="margin-bottom: 12px;"></div>
+        <input type="hidden" id="delete-otp-reauth-token" value="">
         <div id="delete-reauth-password-group" class="modal-form-group">
           <label class="modal-label" for="delete-account-password">Current Password *</label>
           <input id="delete-account-password" type="password" class="modal-input" placeholder="Enter your current password" autocomplete="current-password">
@@ -1942,11 +1944,13 @@
     <span id="toast-message">Action confirmed</span>
   </div>
 
-  <!-- Scripts: Local Leaflet + Planner Logic (Cloudflare Workers + Better Auth) -->
-  <script src="assets/vendor/leaflet/leaflet.js"></script>
-  <script src="js/personal-notes.js"></script>
-  <script src="shared/ui/search-bar.js"></script>
-  <script src="js/planner.js"></script>
+  <!-- Scripts: Deferred Planner Logic (Leaflet lazy-loaded on map open) -->
+  <script src="js/personal-notes.js" defer></script>
+  <script src="shared/ui/search-bar.js" defer></script>
+  <script src="js/download-button.js" defer></script>
+  <script src="js/share-button.js" defer></script>
+  <script src="js/otp-verify.js" defer></script>
+  <script src="js/planner.js" defer></script>
   <script type="module">
     (async () => {
       try {

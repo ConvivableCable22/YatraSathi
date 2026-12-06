@@ -18,8 +18,9 @@ import {
   runOutboxAndLeaseSweeper,
   sha256Hex
 } from './email/dispatcher.mjs';
-import { handlePublicShareRequest, handleWorkspaceRequest } from './workspace.mjs';
-import { handleReviewsRequest } from './reviews.mjs';
+import { handlePublicShareRequest, handleWorkspaceRequest, buildSimplePdfBytes, streamBytesResponse } from './workspace.mjs';
+import { handleReviewsRequest, handlePublicPostShareRequest } from './reviews.mjs';
+import { handleOtpVerifyRoutes, consumeOtpActionToken } from './otp-verify.mjs';
 import { handlePaymentsRequest, handlePublicConfig } from './integrations.mjs';
 import { handleGoogleOtpRequest, interceptGoogleOAuthCallback } from './otp.mjs';
 import {
@@ -421,9 +422,58 @@ export default {
       return withCors(await handlePublicShareRequest(request, env, decodeURIComponent(publicShareApiMatch[1]), true), corsOrigin);
     }
 
+    const publicPostShareMatch = url.pathname.match(/^\/share\/post\/([^/]+)$/);
+    if (publicPostShareMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+      return await handlePublicPostShareRequest(request, env, decodeURIComponent(publicPostShareMatch[1]));
+    }
+
     const publicSharePageMatch = url.pathname.match(/^\/share\/([^/]+)$/);
     if (publicSharePageMatch && (request.method === 'GET' || request.method === 'HEAD')) {
       return await handlePublicShareRequest(request, env, decodeURIComponent(publicSharePageMatch[1]), false);
+    }
+
+    if (url.pathname === '/api/otp/send' || url.pathname === '/api/otp/verify') {
+      const sessionUser = await resolveSessionUser(request, env).catch(() => null);
+      return withCors(await handleOtpVerifyRoutes(request, env, sessionUser), corsOrigin);
+    }
+
+    if (url.pathname === '/api/auth/complete-otp-reset' && request.method === 'POST') {
+      const csrf = checkCsrf(request, env);
+      if (!csrf.ok) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const body = await request.json().catch(() => ({}));
+      const rawToken = String(body.resetToken || '').trim();
+      const newPassword = String(body.newPassword || '');
+      if (!rawToken || newPassword.length < 8) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'INVALID_RESET_PAYLOAD', message: 'Valid verification token and 8+ character password required.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const tokenRow = await consumeOtpActionToken(env.DB, { purpose: 'password_reset', rawToken });
+      if (!tokenRow) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'INVALID_OR_EXPIRED_TOKEN', message: 'Verification expired. Please request a new code.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const auth = createAuth(env, url.origin);
+      const ctx = await auth.$context;
+      const hashedPassword = await ctx.password.hash(newPassword);
+      const now = Date.now();
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE account SET password = ?, updatedAt = ? WHERE userId = ? AND providerId = 'credential'`).bind(hashedPassword, now, tokenRow.user_id),
+        env.DB.prepare(`DELETE FROM session WHERE userId = ?`).bind(tokenRow.user_id),
+        env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(tokenRow.user_id),
+      ]);
+      return withCors(new Response(JSON.stringify({ ok: true, message: 'Password updated. Please sign in with your new password.' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
     }
 
     if (url.pathname.startsWith('/api/reviews/')) {
@@ -433,6 +483,66 @@ export default {
     if (url.pathname.startsWith('/api/workspace/')) {
       const sessionUser = await resolveSessionUser(request, env);
       return withCors(await handleWorkspaceRequest(request, env, sessionUser), corsOrigin);
+    }
+
+    if (url.pathname === '/api/bookings/download' && request.method === 'POST') {
+      const sessionUser = await resolveSessionUser(request, env);
+      if (!sessionUser) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'UNAUTHENTICATED', message: 'Sign in required.' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const csrf = checkCsrf(request, env);
+      if (!csrf.ok) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const body = await request.json().catch(() => ({}));
+      const format = body.format === 'ics' ? 'ics' : 'pdf';
+      const docType = body.docType === 'invoice' ? 'invoice' : 'ticket';
+      const bk = body.booking && typeof body.booking === 'object' ? body.booking : {};
+      const pnr = String(bk.pnr || 'YS-BOOKING').replace(/[^A-Za-z0-9_-]/g, '');
+      const fl = (Array.isArray(bk.flights) && bk.flights[0]) || {};
+
+      if (format === 'ics') {
+        const dt = String(fl.date || '2026-12-10').replace(/-/g, '');
+        const dep = `${String(fl.depTime || '09:00').replace(':', '')}00`;
+        const ics = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'BEGIN:VEVENT',
+          `SUMMARY:Flight ${fl.flightNumber || ''} (${fl.from || ''} to ${fl.to || ''})`,
+          `DTSTART:${dt}T${dep}`,
+          `DESCRIPTION:YatraSathi PNR ${pnr}`,
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n');
+        return withCors(streamBytesResponse(new TextEncoder().encode(ics), 'text/calendar; charset=utf-8', `${pnr}-${fl.from || 'DEP'}-${fl.to || 'ARR'}.ics`), corsOrigin);
+      }
+
+      const lines = docType === 'invoice'
+        ? [
+            { text: 'YatraSathi — Booking Tax Invoice', bold: true, size: 15 },
+            { text: `Invoice / PNR: ${pnr}`, bold: true, size: 11 },
+            { text: `Passenger / Account: ${sessionUser.name || sessionUser.email || 'Traveler'}`, size: 10 },
+            { text: `Route: ${fl.from || 'Origin'} -> ${fl.to || 'Destination'} (${fl.flightNumber || 'Flight'})`, size: 10 },
+            { text: `Departure: ${fl.date || 'Scheduled'} ${fl.depTime || ''}`, size: 10 },
+            { text: `Total Paid: INR ${Number(bk.totalInr || bk.amount || 0).toLocaleString('en-IN')}`, bold: true, size: 11 },
+            { text: `Status: ${bk.status || 'Confirmed'}`, size: 10 },
+          ]
+        : [
+            { text: 'YatraSathi — E-Ticket & Boarding Summary', bold: true, size: 15 },
+            { text: `PNR: ${pnr} | Status: ${bk.status || 'Confirmed'}`, bold: true, size: 11 },
+            { text: `Flight: ${fl.flightNumber || 'YS'} | ${fl.from || ''} -> ${fl.to || ''}`, size: 11 },
+            { text: `Date: ${fl.date || ''} | Departure: ${fl.depTime || ''} IST`, size: 10 },
+            { text: `Passenger: ${sessionUser.name || sessionUser.email || 'Traveler'}`, size: 10 },
+          ];
+      const pdfBytes = buildSimplePdfBytes(lines);
+      const fname = docType === 'invoice' ? `${pnr}-invoice.pdf` : `${pnr}-ticket.pdf`;
+      return withCors(streamBytesResponse(pdfBytes, 'application/pdf', fname), corsOrigin);
     }
 
     const receiptMatch = url.pathname.match(/^\/api\/bookings\/([^/]+)\/receipt-email$/);

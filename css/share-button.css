@@ -1,0 +1,244 @@
+/* YatraSathi — Splay Arc <ShareButton> Component (CSS Trigonometry) */
+
+.ys-share-host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ys-share-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  min-width: 96px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1.5px solid #0d684c;
+  background: #0d684c;
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(13, 104, 76, 0.22);
+  transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+              min-width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+              padding 0.26s ease,
+              background 0.18s ease,
+              color 0.18s ease,
+              transform 0.15s ease;
+}
+
+.ys-share-trigger:hover:not(:disabled) {
+  background: #09523b;
+  transform: translateY(-1px);
+}
+
+.ys-share-trigger:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.ys-share-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.ys-share-trigger.is-compact {
+  height: 36px;
+  min-width: 82px;
+  padding: 0 13px;
+  font-size: 0.78rem;
+  background: #ffffff;
+  color: #163024;
+  border-color: rgba(16, 55, 40, 0.16);
+  box-shadow: none;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+
+.ys-share-trigger.is-compact:hover:not(:disabled) {
+  background: #f2f8f5;
+  border-color: rgba(13, 104, 76, 0.35);
+}
+
+.ys-share-host[data-open="true"] .ys-share-trigger {
+  min-width: 40px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: #102a20;
+  color: #ffffff;
+  border-color: #102a20;
+}
+
+.ys-share-trigger .ys-share-close-x {
+  display: none;
+}
+
+.ys-share-host[data-open="true"] .ys-share-trigger .ys-share-idle-inner {
+  display: none;
+}
+
+.ys-share-host[data-open="true"] .ys-share-trigger .ys-share-close-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ys-share-idle-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Splay Arc Container */
+.ys-share-fan {
+  --radius: 104px;
+  --arc-start: -158deg;
+  --arc-span: 136deg;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.ys-share-host[data-open="true"] .ys-share-fan {
+  pointer-events: auto;
+}
+
+/* Viewport-edge responsive arc directions */
+.ys-share-host[data-fan-dir="down"] .ys-share-fan {
+  --arc-start: 22deg;
+  --arc-span: 136deg;
+}
+
+.ys-share-host[data-fan-dir="left"] .ys-share-fan {
+  --arc-start: -172deg;
+  --arc-span: 96deg;
+}
+
+.ys-share-host[data-fan-dir="right"] .ys-share-fan {
+  --arc-start: -86deg;
+  --arc-span: 96deg;
+}
+
+.ys-share-channel {
+  --angle: calc(var(--arc-start) + var(--idx, 0) * var(--arc-span) / max(1, var(--count, 2) - 1));
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(16, 55, 40, 0.14);
+  background: #ffffff;
+  color: #103728;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(16, 55, 40, 0.16);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.35);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--idx, 0) * 24ms),
+              opacity 0.22s ease calc(var(--idx, 0) * 24ms),
+              background 0.15s ease,
+              color 0.15s ease;
+}
+
+.ys-share-host[data-open="true"] .ys-share-channel {
+  opacity: 1;
+  transform: translate(
+    calc(-50% + cos(var(--angle)) * var(--radius)),
+    calc(-50% + sin(var(--angle)) * var(--radius))
+  ) scale(1);
+}
+
+.ys-share-channel:hover {
+  background: #e8f3ed;
+  color: #0d684c;
+  border-color: #0d684c;
+}
+
+.ys-share-channel:focus-visible {
+  outline: 3px solid #0f766e;
+  outline-offset: 2px;
+}
+
+.ys-share-channel[data-copied="true"] {
+  background: #0d684c;
+  color: #ffffff;
+  border-color: #0d684c;
+}
+
+/* Hint Pill ("Pick a channel" / "Link copied") + Manage Links */
+.ys-share-hint-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #102a20;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 6px 16px rgba(16, 55, 40, 0.2);
+  z-index: 65;
+}
+
+.ys-share-host[data-open="true"] .ys-share-hint-bar {
+  display: inline-flex;
+}
+
+.ys-share-host[data-fan-dir="down"] .ys-share-hint-bar {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+
+.ys-share-manage-btn {
+  background: rgba(255, 255, 255, 0.16);
+  border: none;
+  border-radius: 999px;
+  color: #a7f3d0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.ys-share-manage-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+@media (max-width: 480px) {
+  .ys-share-fan {
+    --radius: 82px;
+  }
+  .ys-share-channel {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ys-share-trigger,
+  .ys-share-channel {
+    transition: none !important;
+  }
+}

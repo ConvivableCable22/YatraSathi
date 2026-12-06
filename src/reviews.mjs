@@ -1072,5 +1072,57 @@ export async function handleReviewsRequest(request, env) {
     return jsonResp({ ok: true, reportCount, autoHidden });
   }
 
+  // 11. Share link resolution for community post (POST /api/reviews/posts/:id/share-link)
+  const postShareLinkMatch = path.match(/^\/api\/reviews\/posts\/([^/]+)\/share-link$/);
+  if (postShareLinkMatch && method === 'POST') {
+    const authCheck = await requireAuth(request, env);
+    if (!authCheck.ok) return authCheck.response;
+    const csrf = checkCsrf(request, env);
+    if (!csrf.ok) return jsonResp({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }, 403);
+
+    const postId = decodeURIComponent(postShareLinkMatch[1]);
+    const post = await db.prepare(`SELECT id, caption, type, status FROM posts WHERE id = ?`).bind(postId).first();
+    if (!post || post.status !== 'visible') {
+      return jsonResp({ ok: false, code: 'NOT_FOUND', message: 'Post is not available for sharing.' }, 404);
+    }
+    return jsonResp({
+      ok: true,
+      shareUrl: `${url.origin}/share/post/${encodeURIComponent(post.id)}`,
+      title: `YatraSathi Community ${post.type || 'Post'}`,
+      text: String(post.caption || '').slice(0, 120) || 'Check out this travel story on YatraSathi',
+    });
+  }
+
   return jsonResp({ ok: false, code: 'NOT_FOUND', message: 'Reviews endpoint not found.' }, 404);
+}
+
+export async function handlePublicPostShareRequest(request, env, postId) {
+  const db = env.DB;
+  const row = await db
+    .prepare(
+      `SELECT p.id, p.type, p.caption, p.rating, p.location_tag, p.trip_tag, p.created_at,
+              COALESCE(u.name, bu.name, 'Traveler') AS author_name
+       FROM posts p
+       LEFT JOIN users u ON u.id = p.user_id
+       LEFT JOIN user bu ON bu.id = p.user_id
+       WHERE p.id = ? AND p.status = 'visible'`
+    )
+    .bind(postId)
+    .first()
+    .catch(() => null);
+
+  if (!row) {
+    return new Response(
+      `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Link not available — YatraSathi</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#f7f8f3;color:#102a20;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}.card{max-width:440px;width:100%;background:#fff;border:1px solid rgba(16,55,40,.14);border-radius:18px;padding:28px 24px;text-align:center;box-shadow:0 12px 28px rgba(16,55,40,.08)}a{display:inline-block;margin-top:14px;background:#0d684c;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px}</style></head><body><main class="card"><h1>Link not available</h1><p>This shared post has been removed or is no longer available.</p><a href="/">Explore YatraSathi</a></main></body></html>`,
+      { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } }
+    );
+  }
+
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const d = row.created_at ? new Date(row.created_at) : null;
+  const dateStr = d && !Number.isNaN(d.getTime())
+    ? `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getFullYear()).slice(-2)}`
+    : '';
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(row.author_name)} on YatraSathi</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#f7f8f3;color:#102a20;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}.card{max-width:540px;width:100%;background:#fff;border:1px solid rgba(16,55,40,.12);border-radius:20px;padding:24px;box-shadow:0 12px 28px rgba(16,55,40,.08)}.pill{display:inline-block;background:#e6f4ee;color:#0d684c;padding:4px 10px;border-radius:999px;font-size:.8rem;font-weight:700;text-transform:capitalize}.meta{color:#52675d;font-size:.85rem;margin-top:4px}.cap{margin:14px 0;font-size:1.05rem;line-height:1.55;white-space:pre-line}a.cta{display:inline-block;margin-top:12px;background:#0d684c;color:#fff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:999px}</style></head><body><main class="card"><span class="pill">${esc(row.type || 'post')}</span><h1 style="margin:10px 0 0;font-size:1.25rem;">${esc(row.author_name)}</h1><div class="meta">${esc(dateStr)}${row.location_tag ? ` • ${esc(row.location_tag)}` : ''}</div><p class="cap">${esc(row.caption)}</p><a class="cta" href="/">Open YatraSathi</a></main></body></html>`;
+  return new Response(html, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
 }

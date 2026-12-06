@@ -1103,8 +1103,9 @@ function renderModalStep5(m) {
     `).join('')}
 
     <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:center;">
-      <button type="button" class="btn btn-secondary" id="yb-download-pdf">Download PDF</button>
-      <button type="button" class="btn btn-secondary" id="yb-download-ics">Add .ics to Calendar</button>
+      <div id="yb-dl-pdf-host" style="display:inline-flex;"></div>
+      <div id="yb-dl-invoice-host" style="display:inline-flex;"></div>
+      <div id="yb-dl-ics-host" style="display:inline-flex;"></div>
       <button type="button" class="btn btn-secondary" id="yb-share-ticket">Share</button>
       <button type="button" class="btn btn-primary" id="yb-view-mytrips">View in My Trips</button>
     </div>
@@ -1390,33 +1391,52 @@ function bindModalEvents() {
     renderModal();
   });
 
-  // Step 5 actions
-  host.querySelector('#yb-download-pdf')?.addEventListener('click', () => {
-    window.print();
-  });
-  host.querySelector('#yb-download-ics')?.addEventListener('click', () => {
-    const fl = m.confirmedBooking.flights[0];
-    const dt = fl.date.replace(/-/g, '');
-    const dep = `${fl.depTime.replace(':', '')}00`;
-    const ics = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'BEGIN:VEVENT',
-      `SUMMARY:Flight ${fl.flightNumber} (${fl.from} to ${fl.to})`,
-      `DTSTART:${dt}T${dep}`,
-      `DESCRIPTION:YatraSathi PNR ${m.confirmedBooking.pnr}`,
-      'END:VEVENT',
-      'END:VCALENDAR',
-    ].join('\r\n');
-    const blob = new Blob([ics], { type: 'text/calendar' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${m.confirmedBooking.pnr}-${fl.from}-${fl.to}.ics`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Calendar (.ics) downloaded');
-  });
+  // Step 5 actions (using Parachute DownloadButton with real ReadableStream progress)
+  const fl0 = (m.confirmedBooking.flights && m.confirmedBooking.flights[0]) || {};
+  const bookingBasePayload = {
+    pnr: m.confirmedBooking.pnr,
+    status: m.confirmedBooking.status || 'Confirmed',
+    totalInr: m.confirmedBooking.totalInr || m.totalInr || 0,
+    flights: m.confirmedBooking.flights || [],
+  };
+  if (window.YatraDownloadButton) {
+    const pdfHost = host.querySelector('#yb-dl-pdf-host');
+    const invHost = host.querySelector('#yb-dl-invoice-host');
+    const icsHost = host.querySelector('#yb-dl-ics-host');
+    window.YatraDownloadButton.create(pdfHost, {
+      label: 'Ticket PDF',
+      ariaLabel: 'Download Ticket PDF',
+      onTrigger: (_btn, api) => api.startDownload({
+        url: '/api/bookings/download',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+        body: JSON.stringify({ format: 'pdf', docType: 'ticket', booking: bookingBasePayload }),
+        filename: `${m.confirmedBooking.pnr}-ticket.pdf`,
+      }),
+    });
+    window.YatraDownloadButton.create(invHost, {
+      label: 'Invoice PDF',
+      ariaLabel: 'Download Booking Invoice PDF',
+      onTrigger: (_btn, api) => api.startDownload({
+        url: '/api/bookings/download',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+        body: JSON.stringify({ format: 'pdf', docType: 'invoice', booking: bookingBasePayload }),
+        filename: `${m.confirmedBooking.pnr}-invoice.pdf`,
+      }),
+    });
+    window.YatraDownloadButton.create(icsHost, {
+      label: 'Calendar (.ics)',
+      ariaLabel: 'Download Flight Calendar (.ics)',
+      onTrigger: (_btn, api) => api.startDownload({
+        url: '/api/bookings/download',
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+        body: JSON.stringify({ format: 'ics', docType: 'ticket', booking: bookingBasePayload }),
+        filename: `${m.confirmedBooking.pnr}-${fl0.from || 'DEP'}-${fl0.to || 'ARR'}.ics`,
+      }),
+    });
+  }
   host.querySelector('#yb-share-ticket')?.addEventListener('click', async () => {
     const fl = m.confirmedBooking.flights[0];
     const text = `YatraSathi Flight ${fl.flightNumber}: ${fl.from} → ${fl.to} on ${fl.date} at ${fl.depTime} IST (PNR: ${m.confirmedBooking.pnr})`;

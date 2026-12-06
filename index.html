@@ -21,10 +21,10 @@
   <link rel="apple-touch-icon" href="assets/brand/yatrasathi-favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet"></noscript>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&family=Syne:wght@700;800&display=swap" rel="stylesheet"></noscript>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"YatraSathi","url":"https://yatrasathi.aceaj.workers.dev/","applicationCategory":"TravelApplication","operatingSystem":"Web","description":"India trip planning workspace with curated destinations, day-by-day itineraries, interactive maps, personal booking vault, and paise-accurate INR expense tracking."}</script>
-  <link rel="preload" as="image" href="assets/destinations/jaipur-hero.webp" type="image/webp" fetchpriority="high">
+  <link rel="preload" as="image" href="assets/trips/amber-fort-banner.webp" type="image/webp" fetchpriority="high">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/landing.css">
 </head>
@@ -36,7 +36,7 @@
   <header class="site-header" id="site-header">
     <div class="container nav-wrapper">
       <a href="#home" class="brand-logo" aria-label="YatraSathi Home">
-        <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-img">
+        <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-img" width="148" height="36">
       </a>
 
       <!-- Desktop & Mobile Navigation Menu -->
@@ -393,7 +393,7 @@
       <div class="footer-top">
         <div class="footer-brand">
           <div class="brand-logo" style="margin-bottom: 12px;">
-            <img src="assets/brand/yatrasathi-wordmark-dark.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-img brand-wordmark-footer">
+            <img src="assets/brand/yatrasathi-wordmark-dark.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-wordmark-img brand-wordmark-footer" width="148" height="36" loading="lazy">
           </div>
           <p class="footer-brand-desc">
             <em>Raaste naye, saath apna.</em> An India-focused travel planning workspace helping you discover Jaipur, organize itineraries, and keep bookings and spending together.
@@ -452,7 +452,7 @@
       <button class="modal-close-btn" id="modal-close-btn" aria-label="Close dialog" type="button">×</button>
 
       <div class="brand-auth-lockup">
-        <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-auth-img">
+        <img src="assets/brand/yatrasathi-wordmark-light.svg" alt="YatraSathi — Raaste naye, saath apna" class="brand-auth-img" width="136" height="34" loading="lazy">
       </div>
 
       <div class="modal-tabs" role="tablist">
@@ -551,6 +551,9 @@
         <button class="btn btn-primary modal-submit-btn" id="btn-verify-google-otp" type="submit">Verify &amp; Continue to Workspace</button>
         <button class="btn btn-secondary" id="btn-resend-google-otp" type="button" style="width: 100%; margin-top: 8px;">Resend Code</button>
       </form>
+
+      <!-- Reusable OtpVerify Mount Host (Signup Email Verify, Password Reset, Agent Contact) -->
+      <div id="auth-otp-verify-host" style="display: none; margin-top: 6px;"></div>
     </div>
   </div>
 

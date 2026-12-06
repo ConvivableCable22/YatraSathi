@@ -413,6 +413,7 @@ async function handleAdminRequestInner(request, env) {
 
     await env.DB.prepare(`UPDATE users SET status = 'suspended', status_reason = ? WHERE id = ?`).bind(reason, userId).run();
     await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(userId).run();
+    await env.DB.prepare(`DELETE FROM session WHERE userId = ?`).bind(userId).run().catch(() => {});
     await createNotification(env.DB, {
       userId,
       type: 'account_suspended',
@@ -868,9 +869,12 @@ async function handleAdminRequestInner(request, env) {
     const res = await env.DB.prepare(
       `SELECT r.id, r.target_type, r.target_id, r.author_user_id, r.content_title, r.content_excerpt,
               r.reason, r.report_count, r.moderation_status, r.moderation_reason, r.created_at, r.updated_at,
-              u.name AS author_name, u.email AS author_email, u.status AS author_status
+              COALESCE(u.name, bu.name, 'Unknown') AS author_name,
+              COALESCE(u.email, bu.email, '') AS author_email,
+              COALESCE(u.status, 'active') AS author_status
        FROM content_reports r
        LEFT JOIN users u ON u.id = r.author_user_id
+       LEFT JOIN user bu ON bu.id = r.author_user_id
        ${whereSql}
        ORDER BY CASE r.moderation_status WHEN 'open' THEN 0 ELSE 1 END, r.report_count DESC, r.updated_at DESC`
     )
@@ -1168,9 +1172,11 @@ async function handleAdminRequestInner(request, env) {
 
     const res = await env.DB.prepare(
       `SELECT a.id, a.actor_id, a.action, a.target, a.details_json, a.created_at,
-              u.name AS actor_name, u.email AS actor_email
+              COALESCE(u.name, bu.name, 'System') AS actor_name,
+              COALESCE(u.email, bu.email, '') AS actor_email
        FROM audit_log a
        LEFT JOIN users u ON u.id = a.actor_id
+       LEFT JOIN user bu ON bu.id = a.actor_id
        ${whereSql}
        ORDER BY a.created_at DESC
        LIMIT ? OFFSET ?`

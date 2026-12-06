@@ -5,6 +5,20 @@
  */
 
 import { requireAuth, requireRole, checkCsrf, writeAuditLog } from './role-auth.mjs';
+import { createAuth } from './auth.mjs';
+
+async function requireAnyUserAuth(request, env) {
+  const roleAuth = await requireAuth(request, env);
+  if (roleAuth.ok) return roleAuth;
+  try {
+    const auth = createAuth(env, new URL(request.url).origin);
+    const sessionRes = await auth.api.getSession({ headers: request.headers });
+    if (sessionRes && sessionRes.user) {
+      return { ok: true, user: sessionRes.user, session: sessionRes.session || null };
+    }
+  } catch {}
+  return roleAuth;
+}
 import { PARTNER_PLANS, computePlanPriceINR, resolveAgentEffectivePlan } from './plan-config.mjs';
 import { recalculateAgentProfileRating } from './reviews.mjs';
 
@@ -807,9 +821,10 @@ async function handleAgentRequestInner(request, env) {
     const revRows = await env.DB.prepare(
       `SELECT p.id, p.user_id, p.rating, p.caption, p.verified_trip, p.job_id,
               p.agent_reply, p.agent_replied_at, p.created_at,
-              COALESCE(u.name, 'Traveler') AS author_name
+              COALESCE(u.name, bu.name, 'Traveler') AS author_name
        FROM posts p
        LEFT JOIN users u ON u.id = p.user_id
+       LEFT JOIN user bu ON bu.id = p.user_id
        WHERE p.agent_id = ? AND p.type = 'review' AND p.status = 'visible'
        ORDER BY p.created_at DESC
        LIMIT 50`
@@ -837,10 +852,11 @@ async function handleAgentRequestInner(request, env) {
     const avgRating = reviews.length > 0 ? Math.round((sum / reviews.length) * 10) / 10 : Number(profRow?.rating || 5.0);
 
     const jobsRows = await env.DB.prepare(
-      `SELECT ej.id, ej.city, ej.travel_date, ej.status, COALESCE(u.name, 'Customer') AS customer_name,
+      `SELECT ej.id, ej.city, ej.travel_date, ej.status, COALESCE(u.name, bu.name, 'Customer') AS customer_name,
               EXISTS(SELECT 1 FROM posts p WHERE p.job_id = ej.id AND p.status != 'removed') AS already_reviewed
        FROM expert_jobs ej
        LEFT JOIN users u ON u.id = ej.user_id
+       LEFT JOIN user bu ON bu.id = ej.user_id
        WHERE ej.agent_user_id = ? AND ej.status = 'Completed'
        ORDER BY ej.updated_at DESC LIMIT 30`
     ).bind(agentId).all().catch(() => ({ results: [] }));
@@ -965,7 +981,7 @@ export async function handleUserExpertsRequest(request, env) {
   const path = url.pathname;
   const method = request.method.toUpperCase();
 
-  const auth = await requireAuth(request, env);
+  const auth = await requireAnyUserAuth(request, env);
   if (!auth.ok) return auth.response;
 
   const csrf = checkCsrf(request, env);
