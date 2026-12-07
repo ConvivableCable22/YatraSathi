@@ -10,7 +10,7 @@
  * - Mock delivery: dev_code + console log ONLY when ENVIRONMENT === 'development'.
  */
 
-import { maskEmail, sha256Hex } from './email/dispatcher.mjs';
+import { maskEmail, sha256Hex, sendTransactionalEmailDirect } from './email/dispatcher.mjs';
 import { checkCsrf, generateSaltHex, writeAuditLog } from './role-auth.mjs';
 
 const VALID_PURPOSES = new Set(['signup_verify', 'password_reset', 'agent_contact', 'delete_account']);
@@ -319,9 +319,41 @@ export async function handleOtpVerifyRoutes(request, env, sessionUser) {
       .bind(otpId, userId, purpose, codeMac, salt, nowMs + OTP_TTL_MS, MAX_ATTEMPTS_PER_CODE, nowMs, ipHash)
       .run();
 
-    // TODO(provider): Replace mock delivery with Cloudflare Email, Resend, or SMS gateway.
+    // Send OTP via configured transactional email provider (Cloudflare Email / Gmail OAuth)
+    const recipientEmail = String(targetUser.email || '').trim();
+    const isSyntheticTestEmail = /@example\.(com|test|org)$/i.test(recipientEmail);
+    let emailDelivered = false;
+    if (recipientEmail && recipientEmail.includes('@') && !isSyntheticTestEmail) {
+      const purposeLabels = {
+        signup_verify: 'Email Verification',
+        password_reset: 'Password Reset',
+        agent_contact: 'Agent Contact Verification',
+        delete_account: 'Account Deletion Confirmation',
+      };
+      const label = purposeLabels[purpose] || 'Verification';
+      const subject = `Your YatraSathi ${label} Code`;
+      const text = `Your YatraSathi ${label} code is ${code}. It expires in 5 minutes. Do not share this code with anyone.`;
+      const html = `
+        <div style="font-family:system-ui,-apple-system,sans-serif;max-width:480px;margin:0 auto;padding:24px;background:#f7f4ec;border-radius:16px;color:#102a20;">
+          <h2 style="margin:0 0 8px;color:#0d684c;">YatraSathi ${label}</h2>
+          <p style="margin:0 0 16px;font-size:15px;">Enter this ${otpLength}-digit code to continue:</p>
+          <div style="font-size:28px;font-weight:800;letter-spacing:6px;background:#ffffff;border:1.5px solid #0d684c;border-radius:12px;padding:14px 18px;text-align:center;color:#102a20;">${code}</div>
+          <p style="margin:14px 0 0;font-size:13px;color:#52675d;">This code expires in 5 minutes and can only be used once.</p>
+        </div>`;
+      try {
+        await sendTransactionalEmailDirect({ to: recipientEmail, subject, text, html }, env);
+        emailDelivered = true;
+      } catch (mailErr) {
+        console.warn('[OTP-EMAIL-WARN]', mailErr?.code || mailErr?.message || 'EMAIL_SEND_FAILED');
+        if (!isDev) {
+          await db.prepare(`UPDATE otp_codes SET consumed_at = ? WHERE id = ?`).bind(nowMs, otpId).run();
+          return jsonResp({ ok: false, code: 'EMAIL_DELIVERY_FAILED', message: 'Could not send verification email. Please try again.' }, 503);
+        }
+      }
+    }
+
     if (isDev) {
-      console.log(`[DEV-OTP] purpose=${purpose} user=${userId} code=${code}`);
+      console.log(`[DEV-OTP] purpose=${purpose} user=${userId} code=${code} emailDelivered=${emailDelivered}`);
     }
 
     await writeAuditLog(env, {

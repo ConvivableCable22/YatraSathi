@@ -734,7 +734,9 @@
             const data = await resp.json().catch(() => ({}));
             if (googleOtpStatusEl) {
               googleOtpStatusEl.textContent = resp.ok
-                ? `A new 6-digit code was sent to ${data.maskedEmail || 'your email'}. Previous codes are now invalid.`
+                ? (data && data.devCode
+                    ? `Dev mode (email delivery failed): use code ${data.devCode} for ${data.maskedEmail || 'your email'}.`
+                    : `A new 6-digit code was sent to ${data.maskedEmail || 'your email'}. Previous codes are now invalid.`)
                 : ((data && data.message) || 'Could not resend code.');
               googleOtpStatusEl.style.display = 'block';
             }

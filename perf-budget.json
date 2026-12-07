@@ -1,0 +1,16 @@
+{
+  "budgets": [
+    {
+      "page": "index.html",
+      "maxJsGzipKb": 120,
+      "maxCssGzipKb": 35,
+      "maxTotalPageWeightKb": 1500
+    },
+    {
+      "page": "app.html",
+      "maxJsGzipKb": 200,
+      "maxCssGzipKb": 50,
+      "maxTotalPageWeightKb": 1800
+    }
+  ]
+}

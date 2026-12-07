@@ -73,9 +73,10 @@ export async function handlePublicExpertsList(env) {
 
       const revRows = await env.DB.prepare(
         `SELECT p.id, p.rating, p.caption, p.verified_trip, p.agent_reply, p.created_at,
-                COALESCE(u.name, 'Traveler') AS author_name
+                COALESCE(u.name, bu.name, 'Traveler') AS author_name
          FROM posts p
          LEFT JOIN users u ON u.id = p.user_id
+         LEFT JOIN user bu ON bu.id = p.user_id
          WHERE p.agent_id = ? AND p.type = 'review' AND p.status = 'visible'
          ORDER BY p.created_at DESC
          LIMIT 20`
@@ -122,7 +123,13 @@ export async function handlePublicExpertsList(env) {
         source: 'approved_agent',
       });
     }
-    return json({ ok: true, experts });
+    return new Response(JSON.stringify({ ok: true, experts }), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'public, max-age=60, s-maxage=120',
+      },
+    });
   } catch {
     return json({ ok: true, experts: [] });
   }

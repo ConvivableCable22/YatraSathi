@@ -1,0 +1,24 @@
+name: YatraSathi CI
+
+# Manual trigger only until enabled for push/pull_request
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: node --check src/worker.mjs src/workspace.mjs src/reviews.mjs src/otp-verify.mjs src/admin.mjs src/agent.mjs js/app.js js/planner.js js/download-button.js js/share-button.js js/otp-verify.js
+      - run: npm run build
+      - run: npm audit --omit=dev
+      - name: Secret scan on client assets
+        run: |
+          if grep -rnE "OTP_PEPPER|GEMINI_API_KEY|GMAIL_REFRESH_TOKEN|BETTER_AUTH_SECRET|EMAIL_HMAC_SECRET" js/ admin/ agent/ booking/; then
+            echo "Secret found in client assets!" && exit 1
+          fi

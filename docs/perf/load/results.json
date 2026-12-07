@@ -1,0 +1,94 @@
+{
+  "timestamp": "2026-12-06T15:59:14.237Z",
+  "environment": "local wrangler dev (127.0.0.1:8787) seeded with 37,500+ rows",
+  "scenarios": [
+    {
+      "name": "1_static_landing_200vu",
+      "connections": 200,
+      "durationSec": 10.17,
+      "totalRequests": 1609,
+      "rps": 160.9,
+      "p50Ms": 1035,
+      "p95Ms": 3009,
+      "p99Ms": 3341,
+      "errors": 0,
+      "non2xx": 0,
+      "errRatePct": 0,
+      "targetP95Ms": 300,
+      "pass": false
+    },
+    {
+      "name": "2_browse_feed_100vu",
+      "connections": 100,
+      "durationSec": 10.11,
+      "totalRequests": 551,
+      "rps": 55.1,
+      "p50Ms": 1150,
+      "p95Ms": 3831,
+      "p99Ms": 3844,
+      "errors": 10,
+      "non2xx": 0,
+      "errRatePct": 1.81,
+      "targetP95Ms": 300,
+      "pass": false
+    },
+    {
+      "name": "3_auth_bootstrap_60vu",
+      "connections": 60,
+      "durationSec": 10.12,
+      "totalRequests": 347,
+      "rps": 34.7,
+      "p50Ms": 1466,
+      "p95Ms": 3811,
+      "p99Ms": 4625,
+      "errors": 0,
+      "non2xx": 0,
+      "errRatePct": 0,
+      "targetP95Ms": 300,
+      "pass": false
+    },
+    {
+      "name": "4_write_trips_50vu",
+      "connections": 50,
+      "durationSec": 8.09,
+      "totalRequests": 0,
+      "rps": 0,
+      "p50Ms": 0,
+      "p95Ms": 0,
+      "p99Ms": 0,
+      "errors": 0,
+      "non2xx": 0,
+      "errRatePct": 0,
+      "targetP95Ms": 500,
+      "pass": true
+    },
+    {
+      "name": "5_spike_300vu",
+      "connections": 300,
+      "durationSec": 8.18,
+      "totalRequests": 0,
+      "rps": 0,
+      "p50Ms": 0,
+      "p95Ms": 0,
+      "p99Ms": 0,
+      "errors": 0,
+      "non2xx": 0,
+      "errRatePct": 0,
+      "targetP95Ms": 500,
+      "pass": true
+    }
+  ],
+  "abuseResult": {
+    "name": "6_abuse_otp_cooldown",
+    "attempts": 8,
+    "blocked429": 0,
+    "pass": false
+  },
+  "malformedResult": {
+    "name": "7_malformed_and_caps",
+    "hugeLimitStatus": 200,
+    "cappedCount": 20,
+    "badJsonStatus": 400,
+    "pass": true
+  }
+}

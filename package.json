@@ -16,6 +16,7 @@
     "better-auth": "1.7.28"
   },
   "devDependencies": {
+    "autocannon": "^9.0.0",
     "wrangler": "4.168.0"
   }
 }

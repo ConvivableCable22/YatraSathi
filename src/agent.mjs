@@ -369,7 +369,8 @@ async function handleAgentRequestInner(request, env) {
     const profile = mapProfileRow(profileRow, auth.user);
 
     const reqRes = await env.DB.prepare(
-      `SELECT * FROM expert_requests ORDER BY created_at DESC LIMIT 100`
+      `SELECT id, user_id, user_name, user_phone, target_expert_id, city, category, travel_date, budget_inr, notes, status, created_at, updated_at
+       FROM expert_requests ORDER BY created_at DESC LIMIT 50`
     ).all();
     const visibleReqs = (reqRes?.results || []).filter(r => isRequestVisibleToAgent(r, profile));
     const reqIds = visibleReqs.map(r => r.id);

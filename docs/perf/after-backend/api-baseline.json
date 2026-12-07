@@ -1,0 +1,68 @@
+{
+  "timestamp": "2026-12-06T15:52:42.303Z",
+  "results": [
+    {
+      "label": "GET /api/health",
+      "status": 200,
+      "bytes": 41,
+      "ms": 17541.8,
+      "cacheControl": ""
+    },
+    {
+      "label": "GET /api/experts",
+      "status": 200,
+      "bytes": 24,
+      "ms": 51.6,
+      "cacheControl": "public, max-age=60, s-maxage=120"
+    },
+    {
+      "label": "GET / (index.html)",
+      "status": 200,
+      "bytes": 33851,
+      "ms": 32.6,
+      "cacheControl": "public, max-age=0, must-revalidate"
+    },
+    {
+      "label": "POST /api/auth/sign-up/email",
+      "status": 200,
+      "bytes": 265,
+      "ms": 201.2,
+      "cacheControl": ""
+    },
+    {
+      "label": "GET /api/auth/get-session",
+      "status": 200,
+      "bytes": 521,
+      "ms": 46.7,
+      "cacheControl": "no-store"
+    },
+    {
+      "label": "GET /api/workspace/bootstrap",
+      "status": 200,
+      "bytes": 480,
+      "ms": 85.5,
+      "cacheControl": ""
+    },
+    {
+      "label": "GET /api/reviews/posts?limit=10",
+      "status": 200,
+      "bytes": 572,
+      "ms": 72.2,
+      "cacheControl": "no-store"
+    },
+    {
+      "label": "GET /api/experts/requests",
+      "status": 200,
+      "bytes": 25,
+      "ms": 43.3,
+      "cacheControl": ""
+    },
+    {
+      "label": "POST /api/workspace/trips",
+      "status": 201,
+      "bytes": 406,
+      "ms": 57.3,
+      "cacheControl": ""
+    }
+  ]
+}

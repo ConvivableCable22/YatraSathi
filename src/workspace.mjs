@@ -26,6 +26,8 @@ const VALID_EXPENSE_CATEGORIES = new Set(['transport', 'stay', 'food', 'activiti
 const VALID_BOOKING_CATEGORIES = new Set(['transport', 'stay', 'activity', 'other']);
 const VALID_PACING = new Set(['relaxed', 'active', 'slow']);
 const VALID_BUDGET_PREF = new Set(['budget', 'balanced', 'comfort']);
+const AI_SUGGEST_CACHE = new Map();
+const AI_SUGGEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const SERVER_ACHIEVEMENT_RULES = [
   { id: 'first-blueprint', check: c => c.tripsCount >= 1 },
   { id: 'budget-architect', check: c => c.budgetTripsCount >= 1 },
@@ -156,22 +158,15 @@ async function handleBootstrap(sessionUser, env) {
   const userId = sessionUser.id;
   const db = env.DB;
 
-  const profileRow = await db
-    .prepare(
+  const [profileBatch, savedRows, tripRows, activityRes, reviewRes] = await db.batch([
+    db.prepare(
       `SELECT display_name, phone, pacing, budget_pref, interests_json, updated_at
        FROM user_profiles WHERE user_id = ?`
-    )
-    .bind(userId)
-    .first();
-
-  const savedRows = await db
-    .prepare(`SELECT destination_id FROM saved_destinations WHERE user_id = ? ORDER BY created_at DESC`)
-    .bind(userId)
-    .all();
-
-  const tripRows = await db
-    .prepare(
-      `SELECT t.*,
+    ).bind(userId),
+    db.prepare(`SELECT destination_id FROM saved_destinations WHERE user_id = ? ORDER BY created_at DESC`).bind(userId),
+    db.prepare(
+      `SELECT t.id, t.owner_id, t.name, t.destination, t.theme, t.budget_paise, t.travelers,
+              t.start_date, t.end_date, t.status, t.selected_route_id, t.selected_places_json, t.updated_at,
               CASE WHEN t.owner_id = ? THEN 'Owner' ELSE 'Collaborator' END AS role,
               COALESCE((SELECT SUM(e.amount_paise) FROM expenses e WHERE e.trip_id = t.id), 0) AS spent_paise,
               COALESCE((SELECT SUM(i.estimated_cost_paise) FROM itinerary_items i WHERE i.trip_id = t.id), 0) AS estimated_paise,
@@ -179,10 +174,25 @@ async function handleBootstrap(sessionUser, env) {
        FROM trips t
        LEFT JOIN trip_members tm ON tm.trip_id = t.id AND tm.user_id = ?
        WHERE t.owner_id = ? OR tm.user_id = ?
-       ORDER BY t.updated_at DESC`
-    )
-    .bind(userId, userId, userId, userId)
-    .all();
+       ORDER BY t.updated_at DESC
+       LIMIT 100`
+    ).bind(userId, userId, userId, userId),
+    db.prepare(
+      `SELECT id, trip_id, action_type, summary, created_at
+       FROM activity_events
+       WHERE user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 12`
+    ).bind(userId),
+    db.prepare(
+      `SELECT id, trip_id, title, location, rating, body, photo_data_url, photo_mime, photo_bytes, visibility, created_at, updated_at
+       FROM trip_reviews
+       WHERE user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 50`
+    ).bind(userId),
+  ]);
+  const profileRow = (profileBatch.results && profileBatch.results[0]) || null;
 
   const tripIds = (tripRows.results || []).map(r => r.id);
   let itineraryItems = [];
@@ -191,16 +201,27 @@ async function handleBootstrap(sessionUser, env) {
 
   if (tripIds.length > 0) {
     const placeholders = tripIds.map(() => '?').join(', ');
-
-    const itRes = await db
-      .prepare(
+    const [itRes, expRes, bookRes] = await db.batch([
+      db.prepare(
         `SELECT id, trip_id, place_id, day_key, time_label, duration_label, title, location, notes, estimated_cost_paise, lat, lng, sort_order, created_at
          FROM itinerary_items
          WHERE trip_id IN (${placeholders})
          ORDER BY sort_order ASC, created_at ASC`
-      )
-      .bind(...tripIds)
-      .all();
+      ).bind(...tripIds),
+      db.prepare(
+        `SELECT id, trip_id, category, amount_paise, spent_on, note, author_name, created_by, created_at
+         FROM expenses
+         WHERE trip_id IN (${placeholders})
+         ORDER BY spent_on DESC, created_at DESC`
+      ).bind(...tripIds),
+      db.prepare(
+        `SELECT id, trip_id, category, provider, reference_code, notes, amount_paise, is_simulated, created_at
+         FROM booking_notes
+         WHERE trip_id IN (${placeholders})
+         ORDER BY created_at DESC`
+      ).bind(...tripIds),
+    ]);
+
     itineraryItems = (itRes.results || []).map(r => ({
       id: r.id,
       tripId: r.trip_id,
@@ -217,15 +238,6 @@ async function handleBootstrap(sessionUser, env) {
       sortOrder: Number(r.sort_order) || 0
     }));
 
-    const expRes = await db
-      .prepare(
-        `SELECT id, trip_id, category, amount_paise, spent_on, note, author_name, created_by, created_at
-         FROM expenses
-         WHERE trip_id IN (${placeholders})
-         ORDER BY spent_on DESC, created_at DESC`
-      )
-      .bind(...tripIds)
-      .all();
     expenses = (expRes.results || []).map(r => ({
       id: r.id,
       tripId: r.trip_id,
@@ -236,15 +248,6 @@ async function handleBootstrap(sessionUser, env) {
       author: r.author_name || 'Traveler'
     }));
 
-    const bookRes = await db
-      .prepare(
-        `SELECT id, trip_id, category, provider, reference_code, notes, amount_paise, is_simulated, created_at
-         FROM booking_notes
-         WHERE trip_id IN (${placeholders})
-         ORDER BY created_at DESC`
-      )
-      .bind(...tripIds)
-      .all();
     bookingNotes = (bookRes.results || []).map(r => ({
       id: r.id,
       tripId: r.trip_id,
@@ -258,28 +261,7 @@ async function handleBootstrap(sessionUser, env) {
     }));
   }
 
-  const activityRes = await db
-    .prepare(
-      `SELECT id, trip_id, action_type, summary, created_at
-       FROM activity_events
-       WHERE user_id = ?
-       ORDER BY created_at DESC
-       LIMIT 12`
-    )
-    .bind(userId)
-    .all();
-
   const achievements = await evaluateUserAchievements(db, userId, Date.now());
-
-  const reviewRes = await db
-    .prepare(
-      `SELECT id, trip_id, title, location, rating, body, photo_data_url, photo_mime, photo_bytes, visibility, created_at, updated_at
-       FROM trip_reviews
-       WHERE user_id = ?
-       ORDER BY created_at DESC`
-    )
-    .bind(userId)
-    .all();
 
   const trips = (tripRows.results || []).map(r => ({
     id: r.id,
@@ -801,7 +783,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
         .prepare(`DELETE FROM saved_destinations WHERE user_id = ? AND destination_id = ?`)
         .bind(userId, destinationId)
         .run();
-    } else if (!otpReauthOk) {
+    } else {
       await db
         .prepare(`INSERT INTO saved_destinations (user_id, destination_id, created_at) VALUES (?, ?, ?)`)
         .bind(userId, destinationId, now)
@@ -1060,15 +1042,26 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       .bind(cooldownKey, now, nextWindowCount, nextWindowStart)
       .run();
 
+    const cacheKey = interests.slice().sort().join('|').toLowerCase();
+    const cachedAi = AI_SUGGEST_CACHE.get(cacheKey);
+    if (cachedAi && now - cachedAi.ts < AI_SUGGEST_CACHE_TTL_MS) {
+      return jsonResponse({ ...cachedAi.payload, cached: true });
+    }
     try {
       const suggestionResult = await suggestJaipurPlaces({ interests }, env);
-      return jsonResponse({
+      const payload = {
         ok: true,
         model: suggestionResult.model,
         places: suggestionResult.places,
         verifiedCount: suggestionResult.verifiedCount,
         unverifiedCount: suggestionResult.unverifiedCount
-      });
+      };
+      AI_SUGGEST_CACHE.set(cacheKey, { ts: now, payload });
+      if (AI_SUGGEST_CACHE.size > 50) {
+        const firstKey = AI_SUGGEST_CACHE.keys().next().value;
+        AI_SUGGEST_CACHE.delete(firstKey);
+      }
+      return jsonResponse(payload);
     } catch (err) {
       return jsonResponse(
         {
@@ -1188,7 +1181,7 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
             score += cost === 0 ? 30 : (cost <= 50000 ? 15 : -10);
           } else if (budgetPref === 'luxury') {
             score += cost >= 45000 ? 30 : (cost > 0 ? 15 : 0);
-          } else if (!otpReauthOk) {
+          } else {
             score += cost <= 120000 ? 10 : 0;
           }
           return { p, score, origIdx };
@@ -2290,7 +2283,7 @@ export function buildSimplePdfBytes(lines) {
       if ((cur + ' ' + w).trim().length > maxChars) {
         if (cur) out.push(cur);
         cur = w;
-      } else if (!otpReauthOk) {
+      } else {
         cur = (cur + ' ' + w).trim();
       }
     }

@@ -11,7 +11,7 @@
  */
 
 import { createAuth } from './auth.mjs';
-import { maskEmail, sendTransactionalEmailDirect } from './email/dispatcher.mjs';
+import { maskEmail, sendTransactionalEmailDirect, sha256Hex } from './email/dispatcher.mjs';
 import { createSessionForUser, generateSaltHex, hashPasswordPBKDF2, writeAuditLog } from './role-auth.mjs';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -431,7 +431,11 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
     );
   } catch (err) {
     if (isDev) {
-      console.log(`[DEV-GOOGLE-OTP] email=${maskEmail(sessionRow.email)} code=${otp} (fallback: ${err?.code || 'EMAIL_FAILED'})`);
+      await env.DB.prepare(`UPDATE google_otp_challenges SET resend_after = ? WHERE id = ?`).bind(now, challengeId).run().catch(() => {});
+      const idLen = String(env?.GMAIL_CLIENT_ID || '').length;
+      const refLen = String(env?.GMAIL_REFRESH_TOKEN || '').length;
+      const refSha8 = (await sha256Hex(String(env?.GMAIL_REFRESH_TOKEN || '').trim().replace(/^['"]|['"]$/g, ''))).slice(0, 8);
+      console.log(`[DEV-GOOGLE-OTP] email=${maskEmail(sessionRow.email)} code=${otp} (fallback: ${err?.code || 'EMAIL_FAILED'} status=${err?.status || ''} msg=${err?.message || ''} idLen=${idLen} refLen=${refLen} refSha8=${refSha8})`);
     } else {
       const emailSendMs = Date.now() - tEmail0;
       const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
@@ -520,6 +524,7 @@ export async function handleGoogleOtpRequest(request, env) {
     ]);
 
     const isDev = String(env?.ENVIRONMENT || '').toLowerCase() === 'development';
+    let devCode;
     try {
       const emailContent = buildOtpEmailContent({ name: row.name, otp, isResend: true, hasLogoImage: Boolean(logoAttachment) });
       await sendTransactionalEmailDirect(
@@ -534,6 +539,7 @@ export async function handleGoogleOtpRequest(request, env) {
       );
     } catch (err) {
       if (isDev) {
+        devCode = otp;
         console.log(`[DEV-GOOGLE-OTP-RESEND] email=${maskEmail(row.email)} code=${otp} (fallback: ${err?.code || 'EMAIL_FAILED'})`);
       } else {
         const isTimeout = err?.code === 'EMAIL_TIMEOUT' || err?.name === 'AbortError';
@@ -549,7 +555,7 @@ export async function handleGoogleOtpRequest(request, env) {
     }
 
     return jsonResponse(
-      { ok: true, maskedEmail, resendAfter: now + OTP_RESEND_COOLDOWN_MS },
+      { ok: true, maskedEmail, resendAfter: now + OTP_RESEND_COOLDOWN_MS, ...(devCode ? { devCode } : {}) },
       200,
       { 'Set-Cookie': buildChallengeCookie(newChallengeId, isHttps, 300) }
     );

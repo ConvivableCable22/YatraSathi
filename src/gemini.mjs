@@ -61,9 +61,10 @@ async function callGeminiJson({ promptText, responseSchema, temperature = 0.3, m
 
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), remainingMs) : null;
+    const apiKey = String(env?.GEMINI_API_KEY || '').trim().replace(/^['"]|['"]$/g, '');
     let resp;
     try {
-      resp = await fetchImpl(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(env.GEMINI_API_KEY)}`, {
+      resp = await fetchImpl(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller ? controller.signal : undefined,

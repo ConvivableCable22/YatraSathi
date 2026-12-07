@@ -685,14 +685,17 @@ export async function handleReviewsRequest(request, env) {
       await recalculateAgentProfileRating(db, agentId);
     }
 
-    for (const m of verifiedMedia) {
-      await db
-        .prepare(
-          `INSERT INTO media (id, post_id, r2_key, type, mime_type, size, duration, sort_order, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    if (verifiedMedia.length > 0) {
+      await db.batch(
+        verifiedMedia.map(m =>
+          db
+            .prepare(
+              `INSERT INTO media (id, post_id, r2_key, type, mime_type, size, duration, sort_order, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(m.id, postId, m.r2Key, m.type, m.mimeType, m.size, m.duration, m.sortOrder, nowIso)
         )
-        .bind(m.id, postId, m.r2Key, m.type, m.mimeType, m.size, m.duration, m.sortOrder, nowIso)
-        .run();
+      );
     }
 
     return jsonResp({
@@ -745,9 +748,16 @@ export async function handleReviewsRequest(request, env) {
 
     const rows = await db
       .prepare(
-        `SELECT p.id, p.user_id, p.type, p.trip_id, p.agent_id, p.job_id, p.verified_trip,
-                p.agent_reply, p.agent_replied_at, p.caption, p.rating,
-                p.location_tag, p.trip_tag, p.status, p.created_at, p.updated_at,
+        `WITH page_posts AS (
+           SELECT p.id, p.user_id, p.type, p.trip_id, p.agent_id, p.job_id, p.verified_trip,
+                  p.agent_reply, p.agent_replied_at, p.caption, p.rating,
+                  p.location_tag, p.trip_tag, p.status, p.created_at, p.updated_at
+           FROM posts p
+           WHERE p.status = 'visible' ${whereExtra}
+           ORDER BY p.created_at DESC
+           LIMIT ? OFFSET ?
+         )
+         SELECT p.*,
                 COALESCE(u.name, bu.name, 'Traveler') AS author_name,
                 t.name AS trip_name,
                 ap.business_name AS agent_name,
@@ -756,16 +766,14 @@ export async function handleReviewsRequest(request, env) {
                 (SELECT COUNT(*) FROM saves s WHERE s.post_id = p.id) AS save_count,
                 EXISTS(SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked_by_me,
                 EXISTS(SELECT 1 FROM saves s WHERE s.post_id = p.id AND s.user_id = ?) AS saved_by_me
-         FROM posts p
+         FROM page_posts p
          LEFT JOIN users u ON u.id = p.user_id
          LEFT JOIN user bu ON bu.id = p.user_id
          LEFT JOIN trips t ON t.id = p.trip_id
          LEFT JOIN agent_profiles ap ON ap.id = p.agent_id
-         WHERE p.status = 'visible' ${whereExtra}
-         ORDER BY p.created_at DESC
-         LIMIT ? OFFSET ?`
+         ORDER BY p.created_at DESC`
       )
-      .bind(authCheck.user.id, authCheck.user.id, limit + 1, offset)
+      .bind(limit + 1, offset, authCheck.user.id, authCheck.user.id)
       .all();
 
     const allRows = rows.results || [];

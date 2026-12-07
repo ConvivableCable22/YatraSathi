@@ -153,8 +153,36 @@ function withCors(response, corsOrigin) {
   });
 }
 
-export default {
-  async fetch(request, env, ctx) {
+function withSecurityHeaders(response, request, env) {
+  const url = new URL(request.url);
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
+  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  headers.set('Cross-Origin-Resource-Policy', 'same-origin');
+  if (!headers.has('Content-Security-Policy')) {
+    headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://accounts.google.com https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; object-src 'none';"
+    );
+  }
+  const isHttps = url.protocol === 'https:' && url.hostname !== '127.0.0.1' && url.hostname !== 'localhost';
+  if (isHttps) {
+    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  if (url.pathname.startsWith('/api/') && !headers.has('Cache-Control')) {
+    headers.set('Cache-Control', 'private, no-store');
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function handleWorkerFetch(request, env, ctx) {
     const url = new URL(request.url);
     const corsOrigin = url.pathname.startsWith('/api/') ? getLocalDevCorsOrigin(request, env) : null;
 
@@ -165,6 +193,35 @@ export default {
     if (url.pathname === '/api/health' && request.method === 'GET') {
       return withCors(new Response(JSON.stringify({ ok: true, service: 'yatrasathi-worker' }), {
         status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' }
+      }), corsOrigin);
+    }
+
+    if (url.pathname === '/api/telemetry/client-error' && request.method === 'POST') {
+      const ip = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
+      const now = Date.now();
+      const bucket = Math.floor(now / 60000);
+      const key = `${ip}:${bucket}`;
+      globalThis.__ysErrRl = globalThis.__ysErrRl || new Map();
+      const count = globalThis.__ysErrRl.get(key) || 0;
+      if (count >= 10) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'RATE_LIMITED' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      globalThis.__ysErrRl.set(key, count + 1);
+      if (globalThis.__ysErrRl.size > 200) globalThis.__ysErrRl.clear();
+      const body = await request.json().catch(() => ({}));
+      console.error('[ClientError]', JSON.stringify({
+        type: String(body.type || 'error').slice(0, 32),
+        message: String(body.message || '').slice(0, 200),
+        page: String(body.page || '').slice(0, 80),
+        line: Number(body.line || 0),
+        ts: new Date(now).toISOString(),
+      }));
+      return withCors(new Response(JSON.stringify({ ok: true }), {
+        status: 202,
         headers: { 'Content-Type': 'application/json; charset=utf-8' }
       }), corsOrigin);
     }
@@ -572,6 +629,12 @@ export default {
     }
 
     return env.ASSETS.fetch(request);
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const resp = await handleWorkerFetch(request, env, ctx);
+    return withSecurityHeaders(resp, request, env);
   },
 
   async queue(batch, env) {

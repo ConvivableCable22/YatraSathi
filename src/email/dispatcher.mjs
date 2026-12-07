@@ -737,7 +737,7 @@ async function recordProviderOutcome(idempotencyKey, leaseToken, outcome, env, d
 
 export async function sendTransactionalEmailDirect({ to, subject, text, html, inlineImages }, env, deps = {}) {
   const cfFrom = env.CF_EMAIL_FROM || '';
-  const gmailFrom = env.GMAIL_SENDER_ADDRESS || '';
+  const gmailFrom = String(env.GMAIL_SENDER_ADDRESS || '').trim().replace(/^['"]|['"]$/g, '');
 
   if (env.EMAIL && cfFrom) {
     try {
@@ -802,7 +802,11 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs) {
 async function defaultSendGmailEmail(message, env, deps = {}) {
   const fetchImpl = deps.fetch || fetch;
   const useCache = !deps.fetch;
-  const cacheKey = `${env.GMAIL_CLIENT_ID}:${env.GMAIL_SENDER_ADDRESS}`;
+  const cleanSecret = (v) => String(v || '').trim().replace(/^['"]|['"]$/g, '');
+  const gmailClientId = cleanSecret(env.GMAIL_CLIENT_ID);
+  const gmailClientSecret = cleanSecret(env.GMAIL_CLIENT_SECRET);
+  const gmailRefreshToken = cleanSecret(env.GMAIL_REFRESH_TOKEN);
+  const cacheKey = `${gmailClientId}:${cleanSecret(env.GMAIL_SENDER_ADDRESS)}`;
   const nowMs = Date.now();
 
   let accessToken = null;
@@ -820,9 +824,9 @@ async function defaultSendGmailEmail(message, env, deps = {}) {
   if (!accessToken) {
     const tTok0 = Date.now();
     const tokenParams = new URLSearchParams({
-      client_id: env.GMAIL_CLIENT_ID,
-      client_secret: env.GMAIL_CLIENT_SECRET,
-      refresh_token: env.GMAIL_REFRESH_TOKEN,
+      client_id: gmailClientId,
+      client_secret: gmailClientSecret,
+      refresh_token: gmailRefreshToken,
       grant_type: 'refresh_token'
     });
 

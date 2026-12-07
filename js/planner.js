@@ -92,6 +92,26 @@
   }
 
   // Development-only API origin when UI runs on Live Server (port 5500); empty string in production & Wrangler
+  // Global lightweight client error reporter (no PII/secrets)
+  (function installClientErrorReporter() {
+    let sent = 0;
+    const send = (type, message, line) => {
+      if (sent >= 3) return;
+      sent += 1;
+      try {
+        const body = JSON.stringify({ type, message: String(message || '').slice(0, 180), page: window.location.pathname, line: Number(line || 0) });
+        fetch(getApiBase() + '/api/telemetry/client-error', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    };
+    window.addEventListener('error', e => send('error', e.message, e.lineno));
+    window.addEventListener('unhandledrejection', e => send('unhandledrejection', e.reason?.message || String(e.reason || ''), 0));
+  })();
+
   function getApiBase() {
     const host = window.location.hostname;
     if ((host === '127.0.0.1' || host === 'localhost') && window.location.port === '5500') {
@@ -984,15 +1004,26 @@
 
     function syncEndDateFromDuration() {
       if (!tripStartInput || !tripEndInput || !tripDurationInput || !tripStartInput.value) return;
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(tripStartInput.value.trim());
+      if (!m) return;
       const days = Math.max(1, Math.min(30, parseInt(tripDurationInput.value, 10) || 3));
-      const d = new Date(tripStartInput.value + 'T00:00:00');
+      const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + (days - 1)));
       if (!Number.isNaN(d.getTime())) {
-        d.setDate(d.getDate() + (days - 1));
-        tripEndInput.value = d.toISOString().split('T')[0];
+        const yyyy = String(d.getUTCFullYear()).padStart(4, '0');
+        const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const dd = String(d.getUTCDate()).padStart(2, '0');
+        tripEndInput.value = `${yyyy}-${mm}-${dd}`;
       }
     }
-    if (tripStartInput) tripStartInput.addEventListener('change', syncEndDateFromDuration);
-    if (tripDurationInput) tripDurationInput.addEventListener('input', () => { syncEndDateFromDuration(); syncDestinationSummary(); });
+    if (tripStartInput) {
+      tripStartInput.addEventListener('change', syncEndDateFromDuration);
+      tripStartInput.addEventListener('input', syncEndDateFromDuration);
+    }
+    if (tripDurationInput) {
+      const onDurationChange = () => { syncEndDateFromDuration(); syncDestinationSummary(); };
+      tripDurationInput.addEventListener('input', onDurationChange);
+      tripDurationInput.addEventListener('change', onDurationChange);
+    }
 
     const formCreateTrip = document.getElementById('form-create-trip');
     if (formCreateTrip) {
