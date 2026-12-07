@@ -279,6 +279,31 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
     .first()
     .catch(() => null);
 
+  if (googleIntent === 'admin') {
+    await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
+    if (!roleRow || roleRow.role !== 'admin') {
+      const h = new Headers({ Location: '/index.html?error=role_requires_password_login', 'Cache-Control': 'no-store' });
+      h.append('Set-Cookie', clearIntentCookie);
+      return new Response(null, { status: 302, headers: h });
+    }
+    if (roleRow.status === 'suspended') {
+      const h = new Headers({ Location: '/index.html?error=account_suspended', 'Cache-Control': 'no-store' });
+      h.append('Set-Cookie', clearIntentCookie);
+      return new Response(null, { status: 302, headers: h });
+    }
+    if (roleRow.status !== 'active') {
+      const h = new Headers({ Location: '/index.html?error=role_requires_password_login', 'Cache-Control': 'no-store' });
+      h.append('Set-Cookie', clearIntentCookie);
+      return new Response(null, { status: 302, headers: h });
+    }
+    const ysCookie = await createSessionForUser(request, env, roleRow.id);
+    await writeAuditLog(env, { actorId: roleRow.id, action: 'auth.google_admin_login', target: roleRow.id, details: { email: emailLower } });
+    const h = new Headers({ Location: '/admin.html', 'Cache-Control': 'no-store' });
+    h.append('Set-Cookie', clearIntentCookie);
+    h.append('Set-Cookie', ysCookie);
+    return new Response(null, { status: 302, headers: h });
+  }
+
   if (roleRow && roleRow.role === 'admin') {
     await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
     const h = new Headers({ Location: '/index.html?error=role_requires_password_login', 'Cache-Control': 'no-store' });

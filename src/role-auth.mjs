@@ -272,12 +272,9 @@ export async function handleRoleAuthRequest(request, env) {
   if (path === '/api/auth/google-intent' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const role = String(body.role || 'user').trim().toLowerCase();
-    if (role === 'admin') {
-      return jsonResponse({ ok: false, code: 'FORBIDDEN_ROLE', message: 'Admin accounts must sign in with email and password.' }, 403);
-    }
     const isHttps = new URL(request.url).protocol === 'https:';
-    const intentVal = role === 'agent' ? 'agent' : '';
-    const maxAge = role === 'agent' ? 300 : 0;
+    const intentVal = (role === 'agent' || role === 'admin') ? role : '';
+    const maxAge = intentVal ? 300 : 0;
     const parts = [
       `ys_google_intent=${intentVal}`,
       'HttpOnly',

@@ -899,10 +899,6 @@
         try {
           const activeRoleBtn = document.querySelector('[data-auth-role][aria-checked="true"]');
           const chosenRole = activeRoleBtn ? activeRoleBtn.getAttribute('data-auth-role') : 'user';
-          if (chosenRole === 'admin') {
-            showToast('Admin accounts must sign in with email and password.');
-            return;
-          }
 
           const intentResp = await authFetch('/api/auth/google-intent', {
             method: 'POST',
