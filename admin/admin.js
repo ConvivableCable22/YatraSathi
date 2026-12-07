@@ -563,24 +563,66 @@ async function openUserProfileModal(userId) {
         const data = await adminFetch(`/api/admin/users/${encodeURIComponent(userId)}`);
         const usr = data.user;
         const st = data.stats || {};
+        const initials = String(usr.name || usr.email || 'YS')
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map(p => p[0] || '')
+          .join('')
+          .toUpperCase() || 'YS';
         body.innerHTML = `
-          <div class="ya-detail-grid">
-            <div><strong>Name:</strong> ${esc(usr.name)}</div>
-            <div><strong>Email:</strong> ${esc(usr.email)}</div>
-            <div><strong>Role:</strong> ${esc(usr.role)}</div>
-            <div><strong>Status:</strong> <span class="ya-badge ya-badge--${esc(usr.status)}">${esc(usr.status)}</span></div>
-            <div><strong>Active Sessions:</strong> ${Number(st.activeSessions || 0)}</div>
-            <div><strong>Trips (count):</strong> ${Number(st.tripCount || 0)}</div>
-            <div><strong>Bookings (count):</strong> ${Number(st.bookingCount || 0)}</div>
-            <div><strong>Joined:</strong> ${esc(formatDateDDMMYY(usr.created_at))}</div>
+          <div class="ya-profile-card">
+            <div class="ya-profile-hero">
+              <div class="ya-profile-identity">
+                <div class="ya-profile-avatar" aria-hidden="true">${esc(initials)}</div>
+                <div>
+                  <div class="ya-profile-name">${esc(usr.name || 'Unnamed User')}</div>
+                  <div class="ya-profile-email">${esc(usr.email)}</div>
+                </div>
+              </div>
+              <div class="ya-profile-badges">
+                <span class="ya-role-pill">${esc(usr.role)}</span>
+                <span class="ya-badge ya-badge--${esc(usr.status)}">${esc(usr.status)}</span>
+              </div>
+            </div>
+
+            <div class="ya-profile-stats">
+              <div class="ya-profile-stat">
+                <div class="ya-profile-stat-val">${Number(st.activeSessions || 0)}</div>
+                <div class="ya-profile-stat-lbl">Active Sessions</div>
+              </div>
+              <div class="ya-profile-stat">
+                <div class="ya-profile-stat-val">${Number(st.tripCount || 0)}</div>
+                <div class="ya-profile-stat-lbl">Trips</div>
+              </div>
+              <div class="ya-profile-stat">
+                <div class="ya-profile-stat-val">${Number(st.bookingCount || 0)}</div>
+                <div class="ya-profile-stat-lbl">Bookings</div>
+              </div>
+            </div>
+
+            <div class="ya-profile-meta-row">
+              <span><strong>Joined:</strong> ${esc(formatDateDDMMYY(usr.created_at))}</span>
+              ${usr.status_reason ? `<span><strong>Reason:</strong> ${esc(usr.status_reason)}</span>` : ''}
+            </div>
+
+            ${data.agentApplication ? `
+              <div class="ya-profile-app-card">
+                <div class="ya-profile-app-head">
+                  <strong>Agent Application</strong>
+                  <span class="ya-badge ya-badge--${esc(data.agentApplication.status)}">${esc(data.agentApplication.status)}</span>
+                </div>
+                <div class="ya-profile-app-details">
+                  <span><strong>City:</strong> ${esc(data.agentApplication.details?.city || '—')}</span>
+                  <span><strong>Category:</strong> ${esc(data.agentApplication.details?.category || '—')}</span>
+                </div>
+              </div>` : ''}
+
+            <div class="ya-profile-privacy">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+              <span>Privacy guard: passwords, payment credentials, and private trip notes are never shown.</span>
+            </div>
           </div>
-          ${usr.status_reason ? `<p style="margin:10px 0 0; font-size:0.84rem;"><strong>Status reason:</strong> ${esc(usr.status_reason)}</p>` : ''}
-          ${data.agentApplication ? `
-            <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--color-border-subtle); font-size:0.84rem;">
-              <strong>Agent Application (${esc(data.agentApplication.status)}):</strong>
-              <div>City: ${esc(data.agentApplication.details?.city || '—')} • Category: ${esc(data.agentApplication.details?.category || '—')}</div>
-            </div>` : ''}
-          <p style="margin:12px 0 0; font-size:0.78rem; color:var(--color-text-muted);">Privacy guard: passwords, payment credentials, and private trip notes are never shown.</p>
         `;
       } catch (err) {
         body.innerHTML = `<p style="color:#b91c1c; margin:0;">${esc(err?.message || 'Failed to load profile.')}</p>`;
