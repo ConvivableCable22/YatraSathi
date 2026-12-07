@@ -1,55 +1,51 @@
-# YatraSathi
+# YatraSathi — *Raaste naye, saath apna*
 
-YatraSathi is a full-stack travel planning, local expert marketplace, and community review platform built on **Cloudflare Workers**, **Static Assets**, **D1 (SQLite)**, **R2**, **Queues**, and **Cron Triggers**.
+**YatraSathi** is an India-first collaborative trip planning SaaS, verified local expert marketplace, and community travel review platform built natively on the **Cloudflare Edge**.
 
-## Architecture
-- **Frontend:** Vanilla HTML/CSS/JS served via Workers Static Assets (`index.html`, `app.html`, `agent.html`, `admin.html`, `js/planner.js`, `agent/agent.js`, `admin/admin.js`, `booking/booking.js`).
-- **Backend Worker (`src/worker.mjs`):**
-  - `src/role-auth.mjs` & `src/auth.mjs`: 3-role session auth (`ys_session` HttpOnly/SameSite=Lax cookies + Better Auth + Google OAuth + OTP).
-  - `src/workspace.mjs`: Authenticated user workspace (trips, AI & custom itineraries, personal notes, booking notes, share links & `/share/:token`).
-  - `src/agent.mjs` & `src/plan-config.mjs`: Agent portal, quotes/jobs/messages, subscriptions & mock invoices, analytics, and verified review invites.
-  - `src/reviews.mjs`: R2 signed media uploads (magic-byte check + EXIF/GPS stripping), Instagram-style feed (posts/reels/reviews), likes/comments/saves/reports, and verified completed-job reviews.
-  - `src/admin.mjs`: Admin portal (user/agent management, agent approvals, content moderation queue, announcements, audit logs, public `/api/experts`).
-  - `src/gemini.mjs`, `src/integrations.mjs`, `src/email/dispatcher.mjs`: Gemini AI itinerary generation, mock payment intents, and queued email delivery.
+Live Platform: [`yatrasathi.aceaj.workers.dev`](https://yatrasathi.aceaj.workers.dev)
 
-## Roles & Access Control
-- **`user` (`app.html`):** Trip planner, AI itinerary gate, download/share links, private personal notes, booking flows, Find Experts requests, and community posts/reels/reviews.
-- **`agent` (`agent.html`):** Requires admin approval (`status = 'active'`). Manages profile, quote replies, active/completed jobs, verified review invites/replies, analytics, and subscription plan.
-- **`admin` (`admin.html`):** Platform governance: user/agent status & approvals, content moderation queue, announcements, and audit logs. Cannot be self-registered via signup.
+---
 
-## Agent Subscription Plans
-Entitlements are defined in `src/plan-config.mjs` and enforced server-side:
-- **Starter (₹499/mo, 15% annual discount):** 15 quote replies/month, 5 profile photos, 2 service cities, standard badge, in-app alerts, profile-view analytics only, manual review links.
-- **Pro (₹1,499/mo, 15% annual discount, 14-day free trial on first signup):** Unlimited quotes, photos/reels, and cities, bounded ranking boost with **Featured** badge, full analytics (views, conversion, top cities), email alerts, automatic review reminders on job completion, and priority support.
+## What YatraSathi Brings
 
-## Local Development Setup
+YatraSathi unifies every stage of planning and experiencing travel across India into one cohesive workspace across three dedicated portals:
 
-1. **Install dependencies:**
-   ```bash
-   npm install
-   ```
+### 1. Traveler Workspace (`app.html`)
+- **AI & Custom Itinerary Builder:** Generate multi-day route options powered by Google Gemini (`gemini-3.1-flash-lite`) tailored to your pacing (`relaxed`, `balanced`, `fast`), budget preference, and interests, or build custom day-by-day plans.
+- **Interactive Route Maps:** Visualize day-wise stops and routes directly on interactive **Leaflet** maps.
+- **Private Personal Notes & Budgeting:** Track INR expenses against trip budgets and keep private personal notes that stay strictly visible only to you.
+- **One-Click Exports & Read-Only Sharing:** Export itineraries as **PDF**, **Calendar (`.ics`)**, or **Text (`.txt`)**—with optional inclusion of your personal notes—or generate revocable read-only share links (`/share/:token`).
+- **Find Local Experts:** Request custom quotes from admin-approved local agents and message them directly inside the platform.
+- **Traveler Community:** Share destination reviews, travel posts, likes, comments, and saves with verified trip tags.
 
-2. **Apply D1 migrations locally:**
-   ```bash
-   npx wrangler d1 migrations apply yatrasathi-db --local
-   ```
+### 2. Local Agent Portal (`agent.html`)
+- **Admin-Vetted Onboarding:** Local guides and travel agents apply and require explicit Admin approval before accessing the portal or appearing publicly.
+- **Lead, Quote & Job Pipeline:** Receive traveler requests, send structured quotes, manage active and completed jobs, and collect verified job-linked reviews.
+- **Analytics & Subscriptions:** Track profile views and conversion metrics with tiered plans (**Starter** at ₹499/mo and **Pro** at ₹1,499/mo with a 14-day trial and Featured placement).
 
-3. **Seed local demo data & admin account:**
-   ```bash
-   npm run seed:local-demo
-   ```
-   *(If seeding a custom admin in local D1, insert into `users` with `role = 'admin'`, `status = 'active'`, and a PBKDF2 hash from `src/role-auth.mjs`.)*
+### 3. Admin Governance Portal (`admin.html`)
+- **Platform Moderation & Approvals:** Review and approve/reject Local Agent applications, manage user and agent statuses, and moderate reported community posts.
+- **Announcements & Auditability:** Publish platform-wide announcements and inspect immutable server-side audit logs.
 
-4. **Configure local secrets (`.dev.vars`):**
-   Set `BETTER_AUTH_SECRET`, `EMAIL_HMAC_SECRET`, `GEMINI_API_KEY`, and optionally `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_PLACES_API_KEY` (server-only, never exposed to client code).
+---
 
-5. **Run local dev server (Worker + D1 + R2 simulation):**
-   ```bash
-   npm run dev
-   ```
-   App runs at `http://127.0.0.1:8787/`.
+## How YatraSathi Is Different
 
-6. **Run tests:**
-   ```bash
-   npm test
-   ```
+- **India-First & INR-Native:** Designed from the ground up around Indian destinations, Indian Rupee (`₹` / integer paise) budgeting, and local Indian travel experts rather than generic global templates.
+- **Grounded AI (Zero Hallucinated Coordinates):** AI-generated itineraries never trust raw LLM coordinates—every recommended stop is validated and mapped against YatraSathi's curated, verified destination catalog (`src/destinations.mjs`).
+- **Privacy by Default:** Personal trip notes are isolated per user (never leaked on public `/share/:token` links and excluded from exports unless explicitly opted in), uploaded media strips EXIF/GPS metadata, and OTPs are stored only as HMAC-SHA-256 hashes.
+- **Zero-Cold-Start Edge Architecture:** Static assets, API routes, SQLite database queries, and async email queues all execute directly on Cloudflare's global edge network without traditional origin servers.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend** | Vanilla HTML5, CSS3, ES6+ JavaScript, Leaflet.js, Cloudflare Workers Static Assets |
+| **Edge Compute** | Cloudflare Workers (modular ESM architecture in `src/worker.mjs`) |
+| **Database** | Cloudflare D1 (SQLite with indexed schema migrations) |
+| **Async & Scheduling** | Cloudflare Queues (with Dead-Letter Queue) & Cron Triggers |
+| **Authentication & Security** | Better Auth (`better-auth`), Google OAuth 2.0 + Email 2FA OTP, PBKDF2 password hashing, `HttpOnly`/`SameSite=Lax` signed cookies, CSRF & Origin verification, D1-backed rate limiting & audit logs |
+| **AI Engine** | Google Gemini API (`gemini-3.1-flash-lite`) with structured JSON schema output & curated fallback routing |
+| **Transactional Email** | Multi-provider dispatcher supporting Gmail API (OAuth 2.0), Cloudflare Email, and Resend |

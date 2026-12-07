@@ -5169,7 +5169,6 @@
         if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'false');
         return;
       }
-      const host = triggerBtn?.parentElement || document.body;
       const menu = document.createElement('div');
       menu.id = 'ys-dl-menu';
       menu.className = 'ys-dl-menu';
@@ -5185,13 +5184,33 @@
         <button type="button" role="menuitem" class="btn btn-secondary ys-dl-menu-item" id="ys-dl-ics">Calendar (.ics)</button>
         <button type="button" role="menuitem" class="btn btn-secondary ys-dl-menu-item" id="ys-dl-txt">Text File (.txt)</button>
       `;
-      host.appendChild(menu);
+      document.body.appendChild(menu);
+
+      const positionMenu = () => {
+        if (!triggerBtn || !menu.isConnected) return;
+        const rect = triggerBtn.getBoundingClientRect();
+        const menuW = menu.offsetWidth || 290;
+        const menuH = menu.offsetHeight || 220;
+        const margin = 12;
+        const left = Math.max(margin, Math.min(window.innerWidth - menuW - margin, rect.right - menuW));
+        const fitsBelow = rect.bottom + 8 + menuH <= window.innerHeight - margin;
+        const top = fitsBelow
+          ? rect.bottom + 8
+          : Math.max(margin, rect.top - menuH - 8);
+        menu.style.left = `${Math.round(left)}px`;
+        menu.style.top = `${Math.round(top)}px`;
+      };
+      positionMenu();
+      window.addEventListener('resize', positionMenu);
+      window.addEventListener('scroll', positionMenu, true);
       if (triggerBtn) triggerBtn.setAttribute('aria-expanded', 'true');
 
       const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
       items[0]?.focus();
 
       const closeMenu = (restoreFocus = false) => {
+        window.removeEventListener('resize', positionMenu);
+        window.removeEventListener('scroll', positionMenu, true);
         menu.remove();
         document.removeEventListener('click', onDocClick, true);
         if (triggerBtn) {

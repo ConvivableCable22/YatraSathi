@@ -2229,40 +2229,307 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
       return streamBytesResponse(bytes, 'text/plain; charset=utf-8', `${baseSlug}.txt`);
     }
 
-    // PDF format
-    const pdfLines = [
-      { text: `${trip.name || 'YatraSathi Trip'} — ${trip.destination || 'India'}`, bold: true, size: 15 },
-      { text: `Dates: ${fmtDate(trip.start_date)}${trip.end_date ? ` to ${fmtDate(trip.end_date)}` : ''} | Travelers: ${trip.travelers || 2}`, size: 10 },
-      routeSummary || optionTitle ? { text: `Selected Route: ${routeSummary || optionTitle}`, bold: true, size: 10 } : null,
-      { text: ' ', size: 8 },
-    ].filter(Boolean);
-
-    const byDay = new Map();
-    for (const s of stops) {
-      const dk = s.dayKey || 'Day 1';
-      if (!byDay.has(dk)) byDay.set(dk, []);
-      byDay.get(dk).push(s);
-    }
-    for (const [dk, list] of byDay.entries()) {
-      pdfLines.push({ text: dk, bold: true, size: 12 });
-      list.forEach((s, i) => {
-        const costInr = Math.round((Number(s.estimatedCostPaise || 0) / 100) || Number(s.estCost || 0));
-        pdfLines.push({
-          text: `${i + 1}. ${s.timeLabel || s.time || ''} ${s.title || s.name || 'Stop'}${s.location ? ` (${s.location})` : ''}${costInr > 0 ? ` - Est. INR ${costInr}` : ''}`,
-          size: 10,
-        });
-      });
-      pdfLines.push({ text: ' ', size: 6 });
-    }
-    if (includeNotes && notesList.length > 0) {
-      pdfLines.push({ text: 'Personal Notes', bold: true, size: 12 });
-      notesList.forEach(n => pdfLines.push({ text: `- ${n.title ? `${n.title}: ` : ''}${n.body || ''}`, size: 10 }));
-    }
-    const pdfBytes = buildSimplePdfBytes(pdfLines);
+    // PDF format (designed YatraSathi itinerary document)
+    const pdfBytes = buildDesignedItineraryPdfBytes({
+      trip,
+      stops,
+      notesList,
+      includeNotes,
+      routeSummary,
+      optionTitle,
+      fmtDate,
+    });
     return streamBytesResponse(pdfBytes, 'application/pdf', `${baseSlug}.pdf`);
   }
 
   return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Workspace endpoint not found.' }, 404);
+}
+
+export function buildDesignedItineraryPdfBytes({
+  trip = {},
+  stops = [],
+  notesList = [],
+  includeNotes = false,
+  routeSummary = '',
+  optionTitle = '',
+  fmtDate = (v) => String(v || ''),
+} = {}) {
+  const toAscii = (str) => String(str || '')
+    .replace(/₹/g, 'INR ')
+    .replace(/[–—]/g, '-')
+    .replace(/→/g, '->')
+    .replace(/•/g, '|')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const escPdf = (str) => toAscii(str).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  const wrap = (str, maxChars = 74) => {
+    const words = toAscii(str).split(' ').filter(Boolean);
+    if (!words.length) return [];
+    const out = [];
+    let cur = '';
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length > maxChars) {
+        if (cur) out.push(cur);
+        cur = w;
+      } else {
+        cur = (cur + ' ' + w).trim();
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  };
+  const formatDayLabel = (dk) => {
+    const m = String(dk || '').match(/^day[-_\s]*(\d+)$/i);
+    if (m) return `DAY ${m[1]}`;
+    return toAscii(dk || 'DAY 1').toUpperCase();
+  };
+
+  // Group stops by day
+  const byDay = new Map();
+  let totalEstInr = 0;
+  for (const s of stops) {
+    const dk = s.dayKey || 'day-1';
+    if (!byDay.has(dk)) byDay.set(dk, []);
+    byDay.get(dk).push(s);
+    const costInr = Math.round((Number(s.estimatedCostPaise || 0) / 100) || Number(s.estCost || 0));
+    if (costInr > 0) totalEstInr += costInr;
+  }
+
+  const W = 612;
+  const H = 792;
+  const ML = 40;
+  const MR = 40;
+  const CW = W - ML - MR; // 532
+  const BOTTOM_SAFE = 56;
+
+  // Color palette (RGB 0..1)
+  const C = {
+    forest: '0.063 0.216 0.157',     // #103728
+    emerald: '0.078 0.325 0.235',    // #14533C
+    gold: '0.957 0.635 0.149',       // #F4A226
+    cream: '0.980 0.969 0.941',      // #FAF7F0
+    mintBg: '0.933 0.961 0.941',     // #EEF5F0
+    amberBg: '1.000 0.984 0.949',    // #FFFBF2
+    white: '1 1 1',
+    ink: '0.086 0.129 0.110',        // #16211C
+    muted: '0.357 0.427 0.396',      // #5B6D65
+    border: '0.847 0.886 0.863',     // #D8E2DC
+    softCreamText: '0.88 0.93 0.90',
+  };
+
+  const pages = [];
+  let cmds = [];
+  let y = H;
+
+  const rectFill = (x, bottomY, w, h, rgb) => {
+    cmds.push(`q ${rgb} rg ${x.toFixed(1)} ${bottomY.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re f Q`);
+  };
+  const rectBox = (x, bottomY, w, h, fillRgb, strokeRgb, lw = 0.8) => {
+    cmds.push(`q ${fillRgb} rg ${strokeRgb} RG ${lw} w ${x.toFixed(1)} ${bottomY.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)} re B Q`);
+  };
+  const hLine = (x1, x2, lineY, strokeRgb, lw = 0.7) => {
+    cmds.push(`q ${strokeRgb} RG ${lw} w ${x1.toFixed(1)} ${lineY.toFixed(1)} m ${x2.toFixed(1)} ${lineY.toFixed(1)} l S Q`);
+  };
+  const drawText = (text, x, textY, { bold = false, size = 10, rgb = C.ink } = {}) => {
+    const f = bold ? '/F2' : '/F1';
+    cmds.push(`BT ${rgb} rg ${f} ${size} Tf 1 0 0 1 ${x.toFixed(1)} ${textY.toFixed(1)} Tm (${escPdf(text)}) Tj ET`);
+  };
+
+  const tripTitle = `${trip.name || 'YatraSathi Trip'} - ${trip.destination || 'India'}`;
+  const datesLine = `Dates: ${fmtDate(trip.start_date)}${trip.end_date ? ` to ${fmtDate(trip.end_date)}` : ''}   |   Travelers: ${trip.travelers || 2}`;
+
+  const startNewPage = (isFirst = false) => {
+    if (cmds.length) pages.push(cmds);
+    cmds = [];
+    if (isFirst) {
+      const titleLines = wrap(tripTitle, 44).slice(0, 2);
+      const headerH = titleLines.length > 1 ? 116 : 98;
+      // Full-bleed forest header + gold bottom accent bar
+      rectFill(0, H - headerH, W, headerH, C.forest);
+      rectFill(0, H - headerH - 4, W, 4, C.gold);
+      drawText('YATRASATHI  |  TRAVELER ITINERARY', ML, H - 28, { bold: true, size: 8.5, rgb: C.gold });
+      let ty = H - 52;
+      for (const tl of titleLines) {
+        drawText(tl, ML, ty, { bold: true, size: 18, rgb: C.white });
+        ty -= 21;
+      }
+      drawText(datesLine, ML, H - headerH + 14, { size: 9.5, rgb: C.softCreamText });
+      y = H - headerH - 20;
+    } else {
+      // Compact continuation header on pages 2+
+      rectFill(0, H - 44, W, 44, C.forest);
+      rectFill(0, H - 47, W, 3, C.gold);
+      drawText('YATRASATHI', ML, H - 27, { bold: true, size: 10, rgb: C.gold });
+      drawText(toAscii(tripTitle).slice(0, 62), ML + 78, H - 27, { bold: true, size: 10, rgb: C.white });
+      y = H - 64;
+    }
+  };
+
+  const ensureSpace = (neededH) => {
+    if (y - neededH < BOTTOM_SAFE) {
+      startNewPage(false);
+    }
+  };
+
+  // Page 1
+  startNewPage(true);
+
+  // Summary card
+  const routeText = routeSummary || optionTitle || 'Custom Planned Itinerary';
+  const routeLines = wrap(`Route / Plan: ${routeText}`, 76).slice(0, 2);
+  const statsText = `Days: ${Math.max(1, byDay.size)}   |   Stops: ${stops.length}   |   Est. Total: INR ${totalEstInr.toLocaleString('en-IN')}`;
+  const summaryH = 28 + routeLines.length * 14 + 14;
+  ensureSpace(summaryH + 12);
+  rectBox(ML, y - summaryH, CW, summaryH, C.cream, C.border, 0.9);
+  rectFill(ML, y - summaryH, 4, summaryH, C.emerald);
+  let sy = y - 18;
+  for (const rl of routeLines) {
+    drawText(rl, ML + 14, sy, { bold: true, size: 10, rgb: C.forest });
+    sy -= 14;
+  }
+  drawText(statsText, ML + 14, sy - 2, { size: 9, rgb: C.muted });
+  y -= summaryH + 16;
+
+  // Day-by-day sections
+  if (byDay.size === 0) {
+    ensureSpace(56);
+    rectBox(ML, y - 48, CW, 48, C.cream, C.border, 0.8);
+    drawText('No itinerary stops added yet. Add stops in YatraSathi Workspace to populate this PDF.', ML + 14, y - 28, { size: 10, rgb: C.muted });
+    y -= 60;
+  } else {
+    for (const [dk, list] of byDay.entries()) {
+      const dayLabel = formatDayLabel(dk);
+      const dayEstInr = list.reduce((acc, s) => acc + Math.max(0, Math.round((Number(s.estimatedCostPaise || 0) / 100) || Number(s.estCost || 0))), 0);
+      const dayHeaderH = 26;
+      ensureSpace(dayHeaderH + 54);
+
+      // Day header bar
+      rectFill(ML, y - dayHeaderH, CW, dayHeaderH, C.mintBg);
+      rectFill(ML, y - dayHeaderH, 68, dayHeaderH, C.emerald);
+      drawText(dayLabel, ML + 12, y - 17, { bold: true, size: 10, rgb: C.white });
+      const dayMeta = `${list.length} stop${list.length === 1 ? '' : 's'}${dayEstInr > 0 ? `   |   Day Est. INR ${dayEstInr.toLocaleString('en-IN')}` : ''}`;
+      drawText(dayMeta, ML + 80, y - 17, { bold: true, size: 9.5, rgb: C.forest });
+      y -= dayHeaderH + 8;
+
+      list.forEach((s, idx) => {
+        const title = toAscii(s.title || s.name || 'Stop');
+        const timeStr = toAscii(s.timeLabel || s.time || '');
+        const durStr = toAscii(s.durationLabel || '');
+        const locStr = toAscii(s.location || '');
+        const notesStr = toAscii(s.notes || '');
+        const costInr = Math.round((Number(s.estimatedCostPaise || 0) / 100) || Number(s.estCost || 0));
+
+        const titleWrapped = wrap(title, 54).slice(0, 2);
+        const metaParts = [timeStr, durStr, locStr].filter(Boolean).join('  |  ');
+        const metaWrapped = metaParts ? wrap(metaParts, 72).slice(0, 2) : [];
+        const notesWrapped = notesStr ? wrap(`Note: ${notesStr}`, 74).slice(0, 2) : [];
+
+        const cardH = 16 + titleWrapped.length * 14 + metaWrapped.length * 12 + notesWrapped.length * 12 + 8;
+        ensureSpace(cardH + 6);
+
+        // Stop card
+        rectBox(ML, y - cardH, CW, cardH, C.white, C.border, 0.7);
+        // Gold number badge
+        rectBox(ML + 10, y - 24, 20, 16, C.gold, C.gold, 0.5);
+        drawText(String(idx + 1), ML + (idx + 1 >= 10 ? 14 : 17), y - 20, { bold: true, size: 9, rgb: C.forest });
+
+        let cy = y - 19;
+        for (const tl of titleWrapped) {
+          drawText(tl, ML + 38, cy, { bold: true, size: 10.5, rgb: C.ink });
+          cy -= 14;
+        }
+        if (costInr > 0) {
+          const costLabel = `Est. INR ${costInr.toLocaleString('en-IN')}`;
+          const approxW = costLabel.length * 5.2;
+          drawText(costLabel, ML + CW - approxW - 12, y - 19, { bold: true, size: 9.5, rgb: C.emerald });
+        }
+        for (const ml of metaWrapped) {
+          drawText(ml, ML + 38, cy, { size: 8.8, rgb: C.muted });
+          cy -= 12;
+        }
+        for (const nl of notesWrapped) {
+          drawText(nl, ML + 38, cy, { size: 8.5, rgb: C.ink });
+          cy -= 12;
+        }
+        y -= cardH + 6;
+      });
+      y -= 8;
+    }
+  }
+
+  // Personal Notes section
+  if (includeNotes && notesList.length > 0) {
+    ensureSpace(56);
+    rectFill(ML, y - 24, CW, 24, C.gold);
+    drawText('PERSONAL NOTES', ML + 12, y - 16, { bold: true, size: 10, rgb: C.forest });
+    y -= 30;
+
+    for (const n of notesList) {
+      const noteText = `${n.title ? `${n.title}: ` : ''}${n.body || ''}`;
+      const wrapped = wrap(`- ${noteText}`, 78).slice(0, 4);
+      if (!wrapped.length) continue;
+      const nh = 12 + wrapped.length * 13;
+      ensureSpace(nh + 6);
+      rectBox(ML, y - nh, CW, nh, C.amberBg, C.border, 0.7);
+      let ny = y - 15;
+      for (const wl of wrapped) {
+        drawText(wl, ML + 12, ny, { size: 9.2, rgb: C.ink });
+        ny -= 13;
+      }
+      y -= nh + 5;
+    }
+  }
+
+  if (cmds.length) pages.push(cmds);
+  if (pages.length === 0) {
+    startNewPage(true);
+    pages.push(cmds);
+  }
+
+  // Add footers to all pages
+  const totalPages = pages.length;
+  pages.forEach((pCmds, idx) => {
+    cmds = pCmds;
+    hLine(ML, W - MR, 40, C.border, 0.7);
+    drawText('YatraSathi  |  Illustrative itinerary & estimates only - verify timings & prices locally.', ML, 26, { size: 8, rgb: C.muted });
+    const pageLabel = `Page ${idx + 1} of ${totalPages}`;
+    drawText(pageLabel, W - MR - pageLabel.length * 4.5, 26, { bold: true, size: 8, rgb: C.forest });
+  });
+
+  // Serialize PDF 1.4
+  const objs = [];
+  const addObj = (body) => { objs.push(body); return objs.length; };
+  const fontReg = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  const fontBold = addObj('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>');
+  const pageIds = [];
+
+  for (const pCmds of pages) {
+    const stream = pCmds.join('\n');
+    const contentId = addObj(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+    const pageId = addObj(`<< /Type /Page /Parent 0 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${fontReg} 0 R /F2 ${fontBold} 0 R >> >> /Contents ${contentId} 0 R >>`);
+    pageIds.push(pageId);
+  }
+
+  const pagesId = addObj(`<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(' ')}] /Count ${pageIds.length} >>`);
+  for (const pid of pageIds) {
+    objs[pid - 1] = objs[pid - 1].replace('/Parent 0 0 R', `/Parent ${pagesId} 0 R`);
+  }
+  const catalogId = addObj(`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  objs.forEach((body, idx) => {
+    offsets.push(pdf.length);
+    pdf += `${idx + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xrefPos = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objs.length; i++) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objs.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  return new TextEncoder().encode(pdf);
 }
 
 export function buildSimplePdfBytes(lines) {
