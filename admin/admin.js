@@ -453,28 +453,61 @@ function renderAgentsSection() {
       <div class="ya-queue-grid">
         ${a.items.map(app => {
           const d = app.details || {};
+          const initials = String(app.name || app.email || 'AG')
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map(p => p[0] || '')
+            .join('')
+            .toUpperCase() || 'AG';
+          const licenceVal = d.licenceNo || d.idNumber || '';
+          const phoneVal = d.phone || '';
           return `
             <article class="ya-queue-card">
-              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                <div>
-                  <h2 style="margin:0; font-size:1.05rem; font-family:var(--font-display);">${esc(app.name || 'Applicant')}</h2>
-                  <div style="font-size:0.8rem; color:var(--color-text-muted);">${esc(app.email)}</div>
+              <div class="ya-agent-card-head">
+                <div class="ya-profile-identity">
+                  <div class="ya-profile-avatar" aria-hidden="true">${esc(initials)}</div>
+                  <div>
+                    <h2 style="margin:0; font-size:1.05rem; font-family:var(--font-display); color:var(--color-brand-ink);">${esc(app.name || 'Applicant')}</h2>
+                    <div class="ya-profile-email">${esc(app.email)}</div>
+                  </div>
                 </div>
                 <span class="ya-badge ya-badge--${esc(app.status)}">${esc(app.status)}</span>
               </div>
-              <div class="ya-detail-grid">
-                <div><strong>City:</strong> ${esc(d.city || '—')}</div>
-                <div><strong>Category:</strong> ${esc(d.category || '—')}</div>
-                <div><strong>ID / Licence:</strong> ${esc(d.licenceNo || d.idNumber || 'Not provided')}</div>
-                <div><strong>ID Type:</strong> ${esc(d.idType || 'Gov ID / Licence')}</div>
-                <div><strong>Phone:</strong> ${esc(d.phone || '—')}</div>
-                <div><strong>Starting Fee:</strong> ${d.startingPriceINR ? formatINR(d.startingPriceINR) : '₹1,500'}</div>
+              <div class="ya-agent-meta-grid">
+                <div class="ya-agent-meta-item">
+                  <div class="ya-agent-meta-lbl">City</div>
+                  <div class="ya-agent-meta-val">${esc(d.city || '—')}</div>
+                </div>
+                <div class="ya-agent-meta-item">
+                  <div class="ya-agent-meta-lbl">Category</div>
+                  <div class="ya-agent-meta-val">${esc(d.category || '—')}</div>
+                </div>
+                <div class="ya-agent-meta-item">
+                  <div class="ya-agent-meta-lbl">Starting Fee</div>
+                  <div class="ya-agent-meta-val">${d.startingPriceINR ? formatINR(d.startingPriceINR) : '₹1,500'}</div>
+                </div>
+                <div class="ya-agent-meta-item">
+                  <div class="ya-agent-meta-lbl">ID Type</div>
+                  <div class="ya-agent-meta-val">${esc(d.idType || 'Gov ID / Licence')}</div>
+                </div>
+                <div class="ya-agent-meta-item">
+                  <div class="ya-agent-meta-lbl">ID / Licence</div>
+                  <div class="ya-agent-meta-val${licenceVal ? '' : ' is-muted'}">${esc(licenceVal || 'Not provided')}</div>
+                </div>
+                <div class="ya-agent-meta-item">
+                  <div class="ya-agent-meta-lbl">Phone</div>
+                  <div class="ya-agent-meta-val${phoneVal ? '' : ' is-muted'}">${esc(phoneVal || '—')}</div>
+                </div>
               </div>
               ${d.bio ? `<p style="margin:0; font-size:0.84rem; color:var(--color-text-secondary);">${esc(d.bio)}</p>` : ''}
               ${app.reviewReason ? `<div style="font-size:0.8rem; color:var(--color-text-muted);"><strong>Review note:</strong> ${esc(app.reviewReason)}</div>` : ''}
-              <div class="ya-actions-row" style="margin-top:auto;">
-                ${app.status !== 'approved' ? `<button type="button" class="btn btn-primary ya-btn-sm" data-agent-approve="${esc(app.id)}" data-agent-name="${esc(app.name)}">Approve</button>` : ''}
-                ${app.status !== 'rejected' ? `<button type="button" class="btn btn-secondary ya-btn-sm" data-agent-reject="${esc(app.id)}" data-agent-name="${esc(app.name)}">Reject</button>` : ''}
+              <div class="ya-agent-card-footer">
+                <span style="font-size:0.78rem; color:var(--color-text-muted);">${app.createdAt ? `Applied ${esc(formatDateDDMMYY(app.createdAt))}` : 'Verification application'}</span>
+                <div class="ya-actions-row">
+                  ${app.status !== 'approved' ? `<button type="button" class="btn btn-primary ya-btn-sm" data-agent-approve="${esc(app.id)}" data-agent-name="${esc(app.name)}">Approve</button>` : ''}
+                  ${app.status !== 'rejected' ? `<button type="button" class="btn btn-secondary ya-btn-sm" data-agent-reject="${esc(app.id)}" data-agent-name="${esc(app.name)}">Reject</button>` : ''}
+                </div>
               </div>
             </article>
           `;
