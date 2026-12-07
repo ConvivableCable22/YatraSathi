@@ -1069,6 +1069,7 @@ function renderModalStep5(m) {
       <span class="yb-chip" style="background:var(--color-state-success-bg); color:var(--color-state-success);">Booking Confirmed</span>
       <h3 style="margin:8px 0 4px; font-family:var(--font-display);">PNR: ${escapeHtml(bk.pnr)}</h3>
       <p class="yb-airport-sub" style="margin:0;">Paid ${formatCurrency(bk.breakdown.total)} via ${escapeHtml(bk.paymentSummary)} · Saved to My Trips</p>
+      <p style="margin:6px 0 0; font-size:0.82rem; font-weight:700; color:var(--color-state-success);">Prototype Transition — ₹0 deducted from your account</p>
     </div>
 
     ${bk.passengers.map((p, pIdx) => `
@@ -1933,11 +1934,22 @@ function render() {
       </div>
     `;
 
-    if (bookingState.activeTab === 'flights') tabBody = renderSearchTab();
+    const verticalBanners = {
+      flights: `<strong>Official Airline / IATA-NDC Readiness:</strong> Prototype Transition (₹0 deducted). Live ticketing activates upon official airline / aggregator agreement (e.g. IndiGo, TBO, Amadeus).`,
+      trains: `<strong>IRCTC Compliance (Stage 1):</strong> Route &amp; fare estimates with PNR/ticket sync into My Trips. <a href="https://www.irctc.co.in/nget/train-search" target="_blank" rel="noopener" style="font-weight:700; text-decoration:underline;">Open Official IRCTC Booking →</a>`,
+      hotels: `<strong>Direct Hotel Onboarding:</strong> Partner hotels are verified via Trade/Tourism License, Fire NOC, GSTIN, Owner ID &amp; Property Payout UPI ID.`,
+      buses: `<strong>Bus &amp; Tempo Operators:</strong> Verified via Stage/Contract Carriage Permit, Vehicle RC, Insurance &amp; Driver Commercial DL.`,
+      cabs: `<strong>Verified Cab Agencies &amp; Per-Driver KYC:</strong> Agencies onboard via Agency License + UPI ID, and every driver is verified for Commercial DL, Vehicle RC, Permit &amp; Insurance.`,
+    };
+    const vBanner = verticalBanners[bookingState.activeTab]
+      ? `<div class="yb-airport-sub" style="background:var(--color-surface-card); border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px 14px; margin-bottom:12px;">${verticalBanners[bookingState.activeTab]}</div>`
+      : '';
+
+    if (bookingState.activeTab === 'flights') tabBody = vBanner + renderSearchTab();
     else if (bookingState.activeTab === 'my-trips') tabBody = renderMyTripsTab();
     else if (bookingState.activeTab === 'alerts') tabBody = renderAlertsTab();
     else if (bookingState.activeTab === 'wallet') tabBody = renderWalletTab();
-    else tabBody = `<div id="yb-vertical-mount"><div class="yb-skeleton-card"></div></div>`;
+    else tabBody = vBanner + `<div id="yb-vertical-mount"><div class="yb-skeleton-card"></div></div>`;
   } else {
     const expItems = [
       { id: 'find', label: 'Find Experts' },

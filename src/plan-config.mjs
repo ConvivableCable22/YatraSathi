@@ -61,6 +61,8 @@ export function computePlanPriceINR(planId, billingCycle = 'monthly') {
   return plan.monthlyPriceINR;
 }
 
+export const FREE_TRIAL_DEALS_LIMIT = 3;
+
 export async function resolveAgentEffectivePlan(db, agentUserId) {
   const sub = await db
     .prepare(
@@ -87,5 +89,32 @@ export async function resolveAgentEffectivePlan(db, agentUserId) {
     status: isEffectiveActive ? sub.status : 'expired',
     entitlements: getPlanEntitlements(effectivePlanId),
     subscription: sub,
+  };
+}
+
+export async function resolveAgentTrialAndPlan(db, agentUserId) {
+  const planInfo = await resolveAgentEffectivePlan(db, agentUserId);
+  const jobsRow = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM expert_jobs WHERE agent_user_id = ?`)
+    .bind(agentUserId)
+    .first()
+    .catch(() => ({ cnt: 0 }));
+  const dealsUsed = Number(jobsRow?.cnt || 0);
+  const endMs = Date.parse(planInfo.subscription?.current_period_end || '') || 0;
+  const hasPaidPlan = Boolean(
+    planInfo.subscription &&
+    planInfo.subscription.status === 'active' &&
+    (!endMs || endMs > Date.now())
+  );
+  const freeDealsRemaining = Math.max(0, FREE_TRIAL_DEALS_LIMIT - dealsUsed);
+  const trialExhausted = !hasPaidPlan && dealsUsed >= FREE_TRIAL_DEALS_LIMIT;
+  return {
+    ...planInfo,
+    freeDealsLimit: FREE_TRIAL_DEALS_LIMIT,
+    freeDealsUsed: dealsUsed,
+    freeDealsRemaining,
+    hasPaidPlan,
+    trialExhausted,
+    canSendQuotes: !trialExhausted,
   };
 }

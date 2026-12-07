@@ -155,6 +155,13 @@
   const roleLabel = document.getElementById('auth-role-label');
   const roleButtons = Array.from(document.querySelectorAll('[data-auth-role]'));
 
+  function syncAgentSignupFields() {
+    const box = document.getElementById('agent-signup-fields');
+    if (!box) return;
+    const isSignUp = tabSignupBtn && tabSignupBtn.classList.contains('active');
+    box.style.display = (isSignUp && selectedAuthRole === 'agent') ? 'block' : 'none';
+  }
+
   function setSelectedRole(role) {
     selectedAuthRole = role || 'user';
     roleButtons.forEach((btn) => {
@@ -163,6 +170,7 @@
       btn.classList.toggle('btn-secondary', !active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     });
+    syncAgentSignupFields();
   }
 
   roleButtons.forEach((btn) => {
@@ -218,6 +226,7 @@
       if (passwordInput) passwordInput.setAttribute('autocomplete', 'new-password');
       authSubmitBtn.textContent = 'Create Free Account';
     }
+    syncAgentSignupFields();
   }
 
   function openModal(mode = 'signup') {
@@ -340,6 +349,72 @@
     });
 
     // Form submit feedback & Better Auth (Cloudflare Workers + D1) integration
+    // --- Cloudflare Turnstile (lazy-loaded when site key is configured) ---
+    let turnstileSiteKey = '';
+    let authTurnstileWidgetId = null;
+    let forgotTurnstileWidgetId = null;
+    let authTurnstileToken = '';
+    let forgotTurnstileToken = '';
+
+    function renderTurnstileWidgets() {
+      if (!turnstileSiteKey || !window.turnstile) return;
+      const authHost = document.getElementById('auth-turnstile-widget');
+      if (authHost && authTurnstileWidgetId === null) {
+        authTurnstileWidgetId = window.turnstile.render(authHost, {
+          sitekey: turnstileSiteKey,
+          theme: 'light',
+          callback: (tok) => { authTurnstileToken = tok || ''; },
+          'expired-callback': () => { authTurnstileToken = ''; },
+          'error-callback': () => { authTurnstileToken = ''; }
+        });
+      }
+      const forgotHost = document.getElementById('forgot-turnstile-widget');
+      if (forgotHost && forgotTurnstileWidgetId === null) {
+        forgotTurnstileWidgetId = window.turnstile.render(forgotHost, {
+          sitekey: turnstileSiteKey,
+          theme: 'light',
+          callback: (tok) => { forgotTurnstileToken = tok || ''; },
+          'expired-callback': () => { forgotTurnstileToken = ''; },
+          'error-callback': () => { forgotTurnstileToken = ''; }
+        });
+      }
+    }
+
+    function resetTurnstileWidget(which) {
+      if (!window.turnstile) return;
+      try {
+        if (which === 'auth' && authTurnstileWidgetId !== null) {
+          authTurnstileToken = '';
+          window.turnstile.reset(authTurnstileWidgetId);
+        } else if (which === 'forgot' && forgotTurnstileWidgetId !== null) {
+          forgotTurnstileToken = '';
+          window.turnstile.reset(forgotTurnstileWidgetId);
+        }
+      } catch {}
+    }
+
+    fetchWithTimeout(getApiBase() + '/api/config/public', {}, 5000)
+      .then(r => (r.ok ? r.json() : null))
+      .then(cfg => {
+        const key = String(cfg?.turnstileSiteKey || '').trim();
+        if (!key) return;
+        turnstileSiteKey = key;
+        if (window.turnstile) {
+          renderTurnstileWidgets();
+          return;
+        }
+        if (!document.querySelector('script[data-ys-turnstile]')) {
+          const s = document.createElement('script');
+          s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+          s.async = true;
+          s.defer = true;
+          s.setAttribute('data-ys-turnstile', '1');
+          s.onload = renderTurnstileWidgets;
+          document.head.appendChild(s);
+        }
+      })
+      .catch(() => {});
+
     if (authForm) {
       authForm.addEventListener('submit', async function (e) {
         e.preventDefault();
@@ -384,9 +459,23 @@
 
           if (selectedAuthRole === 'admin' || selectedAuthRole === 'agent') {
             const endpoint = isSignUp ? '/api/auth/signup' : '/api/auth/login';
+            let agentDetails = null;
+            if (isSignUp) {
+              const phone = String(document.getElementById('agent-phone')?.value || '').trim();
+              const city = String(document.getElementById('agent-city')?.value || '').trim();
+              const category = String(document.getElementById('agent-category')?.value || 'Guided Tours').trim();
+              const aadhaarNumber = String(document.getElementById('agent-aadhaar')?.value || '').replace(/\s+/g, '');
+              const drivingLicenseNo = String(document.getElementById('agent-dl')?.value || '').trim();
+              const agencyLicenseNo = String(document.getElementById('agent-agency-license')?.value || '').trim();
+              const upiId = String(document.getElementById('agent-upi')?.value || '').trim();
+              if (!phone || !city || !/^\d{12}$/.test(aadhaarNumber) || drivingLicenseNo.length < 5 || agencyLicenseNo.length < 4 || !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(upiId)) {
+                throw new Error('Complete all compulsory Agent fields: Phone, City, 12-digit Aadhaar, Driving License, Agency License, and Payout UPI ID.');
+              }
+              agentDetails = { phone, city, category, aadhaarNumber, drivingLicenseNo, agencyLicenseNo, upiId };
+            }
             const payload = isSignUp
-              ? { name: displayName, email: email, password: password, role: 'agent', agentDetails: { city: 'Jaipur', category: 'Guided Tours' } }
-              : { email: email, password: password, loginAs: selectedAuthRole };
+              ? { name: displayName, email: email, password: password, role: 'agent', agentDetails, cfTurnstileToken: authTurnstileToken }
+              : { email: email, password: password, loginAs: selectedAuthRole, cfTurnstileToken: authTurnstileToken };
             const resp = await authFetch(endpoint, {
               method: 'POST',
               body: JSON.stringify(payload)
@@ -427,8 +516,8 @@
 
           const endpoint = isSignUp ? '/api/auth/sign-up/email' : '/api/auth/sign-in/email';
           const payload = isSignUp
-            ? { name: displayName, email: email, password: password }
-            : { email: email, password: password };
+            ? { name: displayName, email: email, password: password, cfTurnstileToken: authTurnstileToken }
+            : { email: email, password: password, cfTurnstileToken: authTurnstileToken };
 
           let resp = await authFetch(endpoint, {
             method: 'POST',
@@ -440,7 +529,7 @@
           if (!isSignUp && !resp.ok) {
             const fallbackResp = await authFetch('/api/auth/login', {
               method: 'POST',
-              body: JSON.stringify({ email: email, password: password, loginAs: 'user' })
+              body: JSON.stringify({ email: email, password: password, loginAs: 'user', cfTurnstileToken: authTurnstileToken })
             }, 12000);
             const fbData = await fallbackResp.json().catch(() => ({}));
             if (fallbackResp.ok && fbData.ok) {
@@ -485,6 +574,7 @@
           delete authForm.dataset.submitting;
           authSubmitBtn.disabled = false;
           authSubmitBtn.textContent = isSignUp ? 'Create Free Account' : 'Sign In to Workspace';
+          resetTurnstileWidget('auth');
           const errMsg = err?.name === 'AbortError'
             ? 'Authentication request timed out. Please try again.'
             : (err.message || 'Unable to authenticate. Ensure the Cloudflare Worker backend is running.');
@@ -580,8 +670,9 @@
         try {
           const resp = await authFetch('/api/auth/forgot-password', {
             method: 'POST',
-            body: JSON.stringify({ email })
+            body: JSON.stringify({ email, cfTurnstileToken: forgotTurnstileToken })
           });
+          resetTurnstileWidget('forgot');
           const data = await resp.json().catch(() => ({}));
           if (resp.status === 400 && errEl) {
             errEl.textContent = 'Please enter a valid email address.';

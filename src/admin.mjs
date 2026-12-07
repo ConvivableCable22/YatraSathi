@@ -555,7 +555,11 @@ async function handleAdminRequestInner(request, env) {
     const city = String(details.city || 'Jaipur').trim() || 'Jaipur';
     const category = String(details.category || 'Guided Tours').trim() || 'Guided Tours';
     const bio = String(details.bio || `Verified ${category} specialist in ${city}.`).trim();
-    const licenceNo = String(details.licenceNo || details.idNumber || '').trim();
+    const phone = String(details.phone || '').trim();
+    const upiId = String(details.upiId || '').trim();
+    const aadhaarMasked = String(details.aadhaarMasked || '').trim();
+    const drivingLicenseNo = String(details.drivingLicenseNo || '').trim();
+    const agencyLicenseNo = String(details.agencyLicenseNo || details.licenceNo || details.idNumber || '').trim();
     const startingPriceINR = Number(details.startingPriceINR) || 1500;
     const languagesJson = JSON.stringify(
       Array.isArray(details.languages) && details.languages.length ? details.languages : ['English', 'Hindi']
@@ -577,16 +581,17 @@ async function handleAdminRequestInner(request, env) {
       await env.DB.prepare(
         `UPDATE agent_profiles
          SET business_name = ?, category = ?, cities_json = ?, languages_json = ?,
-             starting_price_inr = ?, bio = ?, available = 1, verified = 1, updated_at = ?
+             starting_price_inr = ?, bio = ?, phone = ?, upi_id = ?, aadhaar_masked = ?,
+             driving_license_no = ?, agency_license_no = ?, available = 1, verified = 1, updated_at = ?
          WHERE user_id = ?`
       )
-        .bind(app.name, category, citiesJson, languagesJson, startingPriceINR, bio, nowIso, app.user_id)
+        .bind(app.name, category, citiesJson, languagesJson, startingPriceINR, bio, phone, upiId, aadhaarMasked, drivingLicenseNo, agencyLicenseNo, nowIso, app.user_id)
         .run();
     } else {
       await env.DB.prepare(
         `INSERT INTO agent_profiles
-          (id, user_id, business_name, category, cities_json, languages_json, services_json, starting_price_inr, experience_years, photo_url, bio, google_place_id, available, verified, rating, review_count, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 1, '', ?, '', 1, 1, 5.0, 0, ?, ?)`
+          (id, user_id, business_name, category, cities_json, languages_json, services_json, starting_price_inr, experience_years, photo_url, bio, google_place_id, phone, upi_id, aadhaar_masked, driving_license_no, agency_license_no, available, verified, rating, review_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 1, '', ?, '', ?, ?, ?, ?, ?, 1, 1, 5.0, 0, ?, ?)`
       )
         .bind(
           `exp-${app.user_id.slice(0, 8)}`,
@@ -597,6 +602,11 @@ async function handleAdminRequestInner(request, env) {
           languagesJson,
           startingPriceINR,
           bio,
+          phone,
+          upiId,
+          aadhaarMasked,
+          drivingLicenseNo,
+          agencyLicenseNo,
           nowIso,
           nowIso
         )
@@ -706,12 +716,84 @@ async function handleAdminRequestInner(request, env) {
        ORDER BY i.issued_at DESC LIMIT 50`
     ).all();
 
+    const upiOrdersRes = await env.DB.prepare(
+      `SELECT o.id, o.agent_id, o.plan_id, o.billing_cycle, o.amount_inr, o.upi_ref, o.status, o.review_note, o.created_at,
+              u.name AS agent_name, u.email AS agent_email
+       FROM subscription_upi_orders o
+       LEFT JOIN users u ON u.id = o.agent_id
+       ORDER BY CASE WHEN o.status = 'pending_verification' THEN 0 ELSE 1 END, o.created_at DESC
+       LIMIT 50`
+    ).all().catch(() => ({ results: [] }));
+
     return json({
       ok: true,
       plans,
       subscribers: subsRes?.results || [],
       invoices: invRes?.results || [],
+      upiOrders: upiOrdersRes?.results || [],
     });
+  }
+
+  const subUpiVerifyMatch = path.match(/^\/api\/admin\/subscriptions\/upi-orders\/([^/]+)\/verify$/);
+  if (subUpiVerifyMatch && method === 'POST') {
+    const orderId = decodeURIComponent(subUpiVerifyMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const action = body.action === 'reject' ? 'reject' : 'approve';
+    const note = String(body.note || '').trim().slice(0, 300);
+
+    const order = await env.DB.prepare(`SELECT * FROM subscription_upi_orders WHERE id = ?`).bind(orderId).first();
+    if (!order) return json({ ok: false, code: 'NOT_FOUND', message: 'Subscription UPI order not found.' }, 404);
+    if (order.status !== 'pending_verification') {
+      return json({ ok: false, code: 'ALREADY_PROCESSED', message: `Order is already ${order.status}.` }, 400);
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+
+    await env.DB.prepare(
+      `UPDATE subscription_upi_orders SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ?`
+    ).bind(nextStatus, note, auth.user.id, nowIso, nowIso, orderId).run();
+
+    if (action === 'approve') {
+      const days = order.billing_cycle === 'annual' ? 365 : 30;
+      const periodEnd = new Date(now.getTime() + days * 86400000).toISOString();
+      const existingSub = await env.DB.prepare(`SELECT id FROM agent_subscriptions WHERE agent_id = ? LIMIT 1`).bind(order.agent_id).first();
+      if (existingSub) {
+        await env.DB.prepare(
+          `UPDATE agent_subscriptions
+           SET plan_id = ?, billing_cycle = ?, status = 'active', started_at = ?, current_period_end = ?, cancel_at_period_end = 0, updated_at = ?
+           WHERE agent_id = ?`
+        ).bind(order.plan_id, order.billing_cycle, nowIso, periodEnd, nowIso, order.agent_id).run();
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO agent_subscriptions
+            (id, agent_id, plan_id, billing_cycle, status, started_at, current_period_end, trial_ends_at, cancel_at_period_end, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'active', ?, ?, NULL, 0, ?, ?)`
+        ).bind(`sub_${crypto.randomUUID().slice(0, 12)}`, order.agent_id, order.plan_id, order.billing_cycle, nowIso, periodEnd, nowIso, nowIso).run();
+      }
+      await createNotification(env.DB, {
+        userId: order.agent_id,
+        type: 'subscription_activated',
+        title: 'Subscription Activated',
+        message: `Your ${order.plan_id === 'pro' ? 'Pro' : 'Starter'} plan (₹${order.amount_inr}) has been verified and activated.`,
+      });
+    } else {
+      await createNotification(env.DB, {
+        userId: order.agent_id,
+        type: 'subscription_rejected',
+        title: 'Subscription UTR Rejected',
+        message: `UTR ${order.upi_ref} could not be verified${note ? `: ${note}` : '.'}`,
+      });
+    }
+
+    await writeAuditLog(env, {
+      actorId: auth.user.id,
+      action: `admin.subscription.upi_${action}`,
+      target: orderId,
+      details: { agentId: order.agent_id, upiRef: order.upi_ref, amountINR: order.amount_inr, note },
+    });
+    return json({ ok: true, status: nextStatus });
   }
 
   const planMatch = path.match(/^\/api\/admin\/subscriptions\/plans\/([^/]+)$/);
@@ -1203,6 +1285,66 @@ async function handleAdminRequestInner(request, env) {
     }));
 
     return json({ ok: true, entries, total, page, limit, totalPages });
+  }
+
+  // --- Phase B3: Cab Drivers & Vertical Partner Verification ---
+  if (path === '/api/admin/cab-drivers' && method === 'GET') {
+    const res = await env.DB.prepare(
+      `SELECT d.id, d.agent_id, d.driver_name, d.phone, d.dl_number, d.vehicle_rc, d.commercial_permit,
+              d.insurance_number, d.status, d.rejection_reason, d.created_at,
+              COALESCE(p.business_name, u.name, 'Agent') AS agent_name,
+              COALESCE(u.email, '') AS agent_email
+       FROM cab_drivers d
+       LEFT JOIN agent_profiles p ON p.user_id = d.agent_id
+       LEFT JOIN users u ON u.id = d.agent_id
+       ORDER BY CASE d.status WHEN 'pending' THEN 0 ELSE 1 END, d.created_at DESC`
+    ).all();
+    return json({ ok: true, drivers: res?.results || [] });
+  }
+
+  const drvVerifyMatch = path.match(/^\/api\/admin\/cab-drivers\/([^/]+)\/verify$/);
+  if (drvVerifyMatch && method === 'POST') {
+    const driverId = decodeURIComponent(drvVerifyMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const action = String(body.action || '').trim().toLowerCase();
+    const reason = String(body.reason || '').trim().slice(0, 240);
+    if (!['approve', 'reject'].includes(action)) {
+      return json({ ok: false, code: 'INVALID_ACTION', message: 'Action must be approve or reject.' }, 400);
+    }
+    const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+    await env.DB.prepare(
+      `UPDATE cab_drivers SET status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = unixepoch() WHERE id = ?`
+    ).bind(nextStatus, action === 'reject' ? (reason || 'Document verification failed') : null, auth.user?.id || 'admin', driverId).run();
+    return json({ ok: true, status: nextStatus });
+  }
+
+  if (path === '/api/admin/vertical-onboarding' && method === 'GET') {
+    const res = await env.DB.prepare(
+      `SELECT v.id, v.agent_id, v.vertical, v.business_name, v.city, v.trade_license, v.fire_noc, v.fssai_no,
+              v.gstin, v.owner_id_ref, v.carriage_permit, v.vehicle_rc, v.insurance_no, v.driver_dl,
+              v.payout_upi_id, v.status, v.rejection_reason, v.created_at,
+              COALESCE(u.email, '') AS agent_email
+       FROM partner_vertical_applications v
+       LEFT JOIN users u ON u.id = v.agent_id
+       ORDER BY CASE v.status WHEN 'pending' THEN 0 ELSE 1 END, v.created_at DESC`
+    ).all();
+    return json({ ok: true, applications: res?.results || [] });
+  }
+
+  const vertVerifyMatch = path.match(/^\/api\/admin\/vertical-onboarding\/([^/]+)\/verify$/);
+  if (vertVerifyMatch && method === 'POST') {
+    const appId = decodeURIComponent(vertVerifyMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const action = String(body.action || '').trim().toLowerCase();
+    const reason = String(body.reason || '').trim().slice(0, 240);
+    if (!['approve', 'reject'].includes(action)) {
+      return json({ ok: false, code: 'INVALID_ACTION', message: 'Action must be approve or reject.' }, 400);
+    }
+    const nextStatus = action === 'approve' ? 'approved' : 'rejected';
+    await env.DB.prepare(
+      `UPDATE partner_vertical_applications SET status = ?, rejection_reason = ?, reviewed_by = ?, reviewed_at = unixepoch() WHERE id = ?`
+    ).bind(nextStatus, action === 'reject' ? (reason || 'Compliance documents rejected') : null, auth.user?.id || 'admin', appId).run();
+    return json({ ok: true, status: nextStatus });
   }
 
   return json({ ok: false, code: 'NOT_FOUND', message: 'Admin endpoint not found.' }, 404);

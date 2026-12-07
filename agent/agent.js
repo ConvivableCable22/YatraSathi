@@ -163,8 +163,29 @@ function renderOverviewSection() {
           <h1 class="section-main-heading" style="margin:6px 0 4px;">Welcome, ${esc(p.businessName || agentState.user?.name || 'Partner')}</h1>
           <p class="section-subtitle" style="margin:0;">Manage your Find Experts listing, incoming trip requests, jobs, and plan.</p>
         </div>
-        <button type="button" class="btn btn-secondary" id="yg-overview-refresh">Refresh</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="yg-overview-demo">How It Works &amp; Demo</button>
+          <button type="button" class="btn btn-secondary" id="yg-overview-refresh">Refresh</button>
+        </div>
       </div>
+
+      ${!k.hasPaidPlan ? `
+        <div class="yg-card" style="background:${k.trialExhausted ? '#FEF2F2' : '#FFFBF2'}; border:1.5px solid ${k.trialExhausted ? 'rgba(220,38,38,0.35)' : 'rgba(217,119,6,0.35)'}; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div>
+            <div style="font-weight:800; font-size:0.95rem; color:${k.trialExhausted ? '#b91c1c' : '#92400e'};">
+              ${k.trialExhausted
+                ? 'Free Trial Completed (3 / 3 Deals Used)'
+                : `Free Partner Trial: ${Number(k.freeDealsUsed || 0)} of ${Number(k.freeDealsLimit || 3)} Free Deals Used`}
+            </div>
+            <div style="font-size:0.82rem; color:var(--color-text-secondary); margin-top:3px;">
+              ${k.trialExhausted
+                ? 'Upgrade to Starter (₹499/mo) or Pro (₹1,499/mo) via Admin UPI to continue sending quotes and receiving bookings.'
+                : `You have ${Number(k.freeDealsRemaining ?? 3)} free deal(s) remaining. 100% of traveler booking payments go directly to your UPI ID.`}
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary" id="yg-overview-upgrade">${k.trialExhausted ? 'Upgrade Plan Now' : 'View Plans'}</button>
+        </div>
+      ` : ''}
 
       <div class="yg-kpi-grid">
         <article class="yg-kpi-card">
@@ -268,6 +289,18 @@ function renderProfileSection() {
           <label class="yg-field">Google Place ID (optional)
             <input type="text" class="yg-input" id="yg-prof-placeid" value="${esc(p.googlePlaceId)}" placeholder="e.g. ChIJ...">
           </label>
+          <label class="yg-field">Agent Payout UPI ID * <span style="font-weight:500; color:var(--color-text-muted); font-size:0.75rem;">(100% of traveler payments go here)</span>
+            <input type="text" class="yg-input" id="yg-prof-upi" value="${esc(p.upiId || '')}" placeholder="yourname@okaxis">
+          </label>
+          <label class="yg-field">Contact Phone
+            <input type="tel" class="yg-input" id="yg-prof-phone" value="${esc(p.phone || '')}" placeholder="+91 9876543210">
+          </label>
+        </div>
+
+        <div style="background:var(--color-surface-muted); border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px 12px; font-size:0.82rem; display:flex; flex-wrap:wrap; gap:14px;">
+          <span><strong>Aadhaar:</strong> ${esc(p.aadhaarMasked || 'On file')}</span>
+          <span><strong>Driving License:</strong> ${esc(p.drivingLicenseNo || 'On file')}</span>
+          <span><strong>Agency License:</strong> ${esc(p.agencyLicenseNo || 'On file')}</span>
         </div>
 
         <div class="yg-field">
@@ -320,6 +353,81 @@ function renderProfileSection() {
           <button type="submit" class="btn btn-primary" id="yg-prof-save">Save Profile to D1</button>
         </div>
       </form>
+
+      <div class="yg-card" style="margin-top:var(--space-md); display:flex; flex-direction:column; gap:12px;">
+        <div>
+          <span class="yg-pill" style="background:rgba(13,148,136,0.12); color:var(--color-brand-teal);">CAB AGENCIES · PER-DRIVER KYC</span>
+          <h2 style="font-family:var(--font-display); font-size:1.15rem; margin:6px 0 2px;">Cab Drivers Verification Queue</h2>
+          <p class="section-subtitle" style="margin:0; font-size:0.84rem;">Register drivers with Commercial DL, Vehicle RC, Commercial Permit, and Insurance before assigning trips.</p>
+        </div>
+        <form id="yg-add-driver-form" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+          <input type="text" id="yg-drv-name" class="yg-input" placeholder="Driver Full Name *" required>
+          <input type="tel" id="yg-drv-phone" class="yg-input" placeholder="Phone Number *" required>
+          <input type="text" id="yg-drv-dl" class="yg-input" placeholder="Commercial DL Number *" required>
+          <input type="text" id="yg-drv-rc" class="yg-input" placeholder="Vehicle RC Number *" required>
+          <input type="text" id="yg-drv-permit" class="yg-input" placeholder="Commercial Permit No *" required>
+          <input type="text" id="yg-drv-ins" class="yg-input" placeholder="Insurance Policy No *" required>
+          <button type="submit" class="btn btn-primary" style="grid-column:1 / -1; justify-self:start;">Submit Driver for Admin Verification</button>
+        </form>
+        ${(agentState.cabDrivers || []).length ? `
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${(agentState.cabDrivers || []).map(d => `
+              <div style="border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <strong>${esc(d.driver_name)}</strong> · ${esc(d.phone)}
+                  <div style="font-size:0.8rem; color:var(--color-text-muted);">DL: <code>${esc(d.dl_number)}</code> · RC: <code>${esc(d.vehicle_rc)}</code> · Permit: <code>${esc(d.commercial_permit)}</code> · Ins: <code>${esc(d.insurance_number)}</code></div>
+                  ${d.rejection_reason ? `<div style="font-size:0.8rem; color:#b91c1c;">Note: ${esc(d.rejection_reason)}</div>` : ''}
+                </div>
+                <span class="yg-pill" style="color:${d.status === 'approved' ? '#0f766e' : (d.status === 'rejected' ? '#b91c1c' : '#b45309')};">${esc(String(d.status || 'pending').toUpperCase())}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="section-subtitle" style="margin:0; font-size:0.84rem;">No drivers registered yet.</p>`}
+      </div>
+
+      <div class="yg-card" style="margin-top:var(--space-md); display:flex; flex-direction:column; gap:12px;">
+        <div>
+          <span class="yg-pill" style="background:rgba(245,158,11,0.14); color:#b45309;">DIRECT VERTICAL PARTNER</span>
+          <h2 style="font-family:var(--font-display); font-size:1.15rem; margin:6px 0 2px;">Hotel &amp; Bus Operator Compliance</h2>
+          <p class="section-subtitle" style="margin:0; font-size:0.84rem;">Onboard directly as a verified Hotel property or Bus/Tempo Operator with mandatory sector licenses &amp; Payout UPI ID.</p>
+        </div>
+        <form id="yg-add-vertical-form" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+          <select id="yg-vert-type" class="yg-input">
+            <option value="hotel">Direct Hotel Partner</option>
+            <option value="bus_operator">Bus / Tempo Operator</option>
+          </select>
+          <input type="text" id="yg-vert-biz" class="yg-input" placeholder="Property / Operator Name *" required>
+          <input type="text" id="yg-vert-city" class="yg-input" placeholder="City *" required>
+          <input type="text" id="yg-vert-upi" class="yg-input" placeholder="Payout UPI ID (e.g. hotel@okaxis) *" required>
+          <div id="yg-vert-hotel-fields" style="grid-column:1 / -1; display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+            <input type="text" id="yg-vert-trade" class="yg-input" placeholder="Trade / Tourism License *">
+            <input type="text" id="yg-vert-fire" class="yg-input" placeholder="Fire / Safety NOC *">
+            <input type="text" id="yg-vert-gstin" class="yg-input" placeholder="GSTIN *">
+            <input type="text" id="yg-vert-owner" class="yg-input" placeholder="Owner Aadhaar / PAN *">
+            <input type="text" id="yg-vert-fssai" class="yg-input" placeholder="FSSAI No (if dining)">
+          </div>
+          <div id="yg-vert-bus-fields" style="grid-column:1 / -1; display:none; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">
+            <input type="text" id="yg-vert-permit" class="yg-input" placeholder="Stage / Contract Carriage Permit *">
+            <input type="text" id="yg-vert-rc" class="yg-input" placeholder="Bus / Tempo RC Number *">
+            <input type="text" id="yg-vert-ins" class="yg-input" placeholder="Insurance Policy No *">
+            <input type="text" id="yg-vert-dl" class="yg-input" placeholder="Driver Commercial DL *">
+          </div>
+          <button type="submit" class="btn btn-primary" style="grid-column:1 / -1; justify-self:start;">Submit Vertical Compliance</button>
+        </form>
+        ${(agentState.verticalApps || []).length ? `
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${(agentState.verticalApps || []).map(v => `
+              <div style="border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <strong>${esc(v.business_name)}</strong> (${esc(v.vertical === 'hotel' ? 'Hotel' : 'Bus Operator')} · ${esc(v.city)})
+                  <div style="font-size:0.8rem; color:var(--color-text-muted);">UPI: <code>${esc(v.payout_upi_id)}</code> · ${v.vertical === 'hotel' ? `License: ${esc(v.trade_license)} · GSTIN: ${esc(v.gstin)}` : `Permit: ${esc(v.carriage_permit)} · RC: ${esc(v.vehicle_rc)}`}</div>
+                </div>
+                <span class="yg-pill" style="color:${v.status === 'approved' ? '#0f766e' : (v.status === 'rejected' ? '#b91c1c' : '#b45309')};">${esc(String(v.status || 'pending').toUpperCase())}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
     </div>
   `;
 }
@@ -343,6 +451,62 @@ function renderPlaceholderSection(sec) {
 
 function bindProfileEvents(container) {
   container.querySelector('#yg-profile-retry')?.addEventListener('click', loadProfile);
+  container.querySelector('#yg-vert-type')?.addEventListener('change', (e) => {
+    const isBus = e.target.value === 'bus_operator';
+    const h = container.querySelector('#yg-vert-hotel-fields');
+    const b = container.querySelector('#yg-vert-bus-fields');
+    if (h) h.style.display = isBus ? 'none' : 'grid';
+    if (b) b.style.display = isBus ? 'grid' : 'none';
+  });
+  container.querySelector('#yg-add-driver-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await agentFetch('/api/agent/cab-drivers', {
+        method: 'POST',
+        body: JSON.stringify({
+          driverName: container.querySelector('#yg-drv-name')?.value,
+          phone: container.querySelector('#yg-drv-phone')?.value,
+          dlNumber: container.querySelector('#yg-drv-dl')?.value,
+          vehicleRc: container.querySelector('#yg-drv-rc')?.value,
+          commercialPermit: container.querySelector('#yg-drv-permit')?.value,
+          insuranceNumber: container.querySelector('#yg-drv-ins')?.value,
+        }),
+      });
+      agentState.banner = { type: 'ok', text: 'Driver submitted for Admin verification!' };
+      await loadProfile();
+    } catch (err) {
+      agentState.banner = { type: 'err', text: err?.message || 'Unable to submit driver.' };
+      renderMain();
+    }
+  });
+  container.querySelector('#yg-add-vertical-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await agentFetch('/api/agent/vertical-onboarding', {
+        method: 'POST',
+        body: JSON.stringify({
+          vertical: container.querySelector('#yg-vert-type')?.value,
+          businessName: container.querySelector('#yg-vert-biz')?.value,
+          city: container.querySelector('#yg-vert-city')?.value,
+          payoutUpiId: container.querySelector('#yg-vert-upi')?.value,
+          tradeLicense: container.querySelector('#yg-vert-trade')?.value,
+          fireNoc: container.querySelector('#yg-vert-fire')?.value,
+          gstin: container.querySelector('#yg-vert-gstin')?.value,
+          ownerIdRef: container.querySelector('#yg-vert-owner')?.value,
+          fssaiNo: container.querySelector('#yg-vert-fssai')?.value,
+          carriagePermit: container.querySelector('#yg-vert-permit')?.value,
+          vehicleRc: container.querySelector('#yg-vert-rc')?.value,
+          insuranceNo: container.querySelector('#yg-vert-ins')?.value,
+          driverDl: container.querySelector('#yg-vert-dl')?.value,
+        }),
+      });
+      agentState.banner = { type: 'ok', text: 'Vertical compliance application submitted!' };
+      await loadProfile();
+    } catch (err) {
+      agentState.banner = { type: 'err', text: err?.message || 'Unable to submit vertical application.' };
+      renderMain();
+    }
+  });
   const photoInput = container.querySelector('#yg-prof-photo');
   const photoPreview = container.querySelector('#yg-photo-preview');
   photoInput?.addEventListener('input', () => {
@@ -401,6 +565,8 @@ function bindProfileEvents(container) {
           experienceYears: Number(container.querySelector('#yg-prof-exp').value),
           photoUrl: container.querySelector('#yg-prof-photo').value.trim(),
           googlePlaceId: container.querySelector('#yg-prof-placeid').value.trim(),
+          upiId: container.querySelector('#yg-prof-upi')?.value.trim() || '',
+          phone: container.querySelector('#yg-prof-phone')?.value.trim() || '',
           bio: container.querySelector('#yg-prof-bio').value.trim(),
           available: Boolean(container.querySelector('#yg-prof-available').checked),
           cities: Array.from(new Set(cities)),
@@ -433,11 +599,22 @@ function renderMain() {
     container.innerHTML = renderOverviewSection();
     container.querySelector('#yg-overview-retry')?.addEventListener('click', loadOverview);
     container.querySelector('#yg-overview-refresh')?.addEventListener('click', loadOverview);
+    container.querySelector('#yg-overview-demo')?.addEventListener('click', () => openAgentPreviewModal(agentState.overview?.profile || {}));
+    container.querySelector('#yg-overview-upgrade')?.addEventListener('click', () => {
+      agentState.activeSection = 'subscription';
+      try { history.replaceState(null, '', '#subscription'); } catch {}
+      loadActiveSection();
+    });
     container.querySelector('#yg-goto-profile')?.addEventListener('click', () => {
       agentState.activeSection = 'profile';
       try { history.replaceState(null, '', '#profile'); } catch {}
       loadActiveSection();
     });
+    const ovProf = agentState.overview?.profile;
+    if (ovProf && !ovProf.onboardingPreviewSeen && !agentState._previewAutoShown) {
+      agentState._previewAutoShown = true;
+      openAgentPreviewModal(ovProf);
+    }
   } else if (agentState.activeSection === 'requests') {
     container.innerHTML = renderRequestsSection();
     bindRequestsEvents(container);
@@ -485,8 +662,14 @@ async function loadProfile() {
   agentState.error = '';
   renderMain();
   try {
-    const data = await agentFetch('/api/agent/profile');
+    const [data, drvData, vertData] = await Promise.all([
+      agentFetch('/api/agent/profile'),
+      agentFetch('/api/agent/cab-drivers').catch(() => ({ drivers: [] })),
+      agentFetch('/api/agent/vertical-onboarding').catch(() => ({ applications: [] })),
+    ]);
     agentState.profile = data.profile;
+    agentState.cabDrivers = drvData.drivers || [];
+    agentState.verticalApps = vertData.applications || [];
   } catch (err) {
     agentState.error = err?.message || 'Unable to load profile.';
   } finally {
@@ -662,6 +845,49 @@ function renderJobsSection() {
           <p style="color:#b91c1c; font-weight:600; margin:0 0 12px;">${esc(agentState.error)}</p>
           <button type="button" class="btn btn-primary" id="yg-jobs-retry">Retry</button>
         </div>` : ''}
+      ${!agentState.loading && !agentState.error ? `
+        <div class="yg-card" style="display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <strong style="font-family:var(--font-display); font-size:1.05rem;">Direct UPI Payments &amp; UTR Verification</strong>
+              <p class="section-subtitle" style="margin:2px 0 0; font-size:0.82rem;">100% of traveler UPI payments go directly to your Payout UPI ID. Verify the 12-digit UTR in your bank/UPI app before confirming.</p>
+            </div>
+            <span class="yg-pill">${(agentState.upiBookings || []).length} record(s)</span>
+          </div>
+          ${(agentState.upiBookings || []).length === 0 ? `
+            <p class="section-subtitle" style="margin:0; font-size:0.84rem;">No direct UPI booking payments submitted yet.</p>
+          ` : `
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              ${(agentState.upiBookings || []).map(b => {
+                const stColor = b.status === 'confirmed' ? '#0f766e' : (b.status === 'pending_verification' ? '#b45309' : (b.status === 'refund_requested' || b.status === 'rejected' ? '#b91c1c' : '#475569'));
+                const stLabel = String(b.status || '').replace(/_/g, ' ').toUpperCase();
+                return `
+                <div style="border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+                  <div>
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                      <strong>${esc(b.city || 'Trip')} · ${esc(b.category || 'Expert')}</strong>
+                      <span class="yg-pill" style="color:${stColor};">${esc(stLabel)}</span>
+                    </div>
+                    <div style="font-size:0.85rem; color:var(--color-text-secondary); margin-top:4px;">
+                      Amount: <strong>${formatINR(b.amountInr)}</strong> · UTR: <code>${esc(b.upiRef || 'Awaiting UTR')}</code>
+                    </div>
+                    <div style="font-size:0.8rem; color:var(--color-text-muted); margin-top:2px;">
+                      Date: ${esc(b.travelDate || 'Flexible')} · ${esc(b.days || 1)} day(s) · ${esc(b.travelers || 1)} traveler(s)
+                    </div>
+                    ${b.refundReason ? `<div style="font-size:0.8rem; color:#b91c1c; margin-top:4px;">Refund note: ${esc(b.refundReason)}</div>` : ''}
+                  </div>
+                  ${b.status === 'pending_verification' ? `
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                      <button type="button" class="btn btn-primary" data-agent-upi-verify="${esc(b.id)}" data-agent-upi-action="approve">Verify UTR &amp; Confirm Job</button>
+                      <button type="button" class="btn btn-secondary" data-agent-upi-verify="${esc(b.id)}" data-agent-upi-action="reject">Reject</button>
+                    </div>
+                  ` : ''}
+                </div>`;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      ` : ''}
       ${!agentState.loading && !agentState.error && agentState.jobs.length === 0 ? `
         <div class="yg-card" style="text-align:center; padding:var(--space-xl);">
           <p class="section-subtitle" style="margin:0;">No active jobs yet. Send quotes in Requests &amp; Quotes to win bookings.</p>
@@ -698,8 +924,12 @@ async function loadJobs() {
   agentState.error = '';
   renderMain();
   try {
-    const data = await agentFetch('/api/agent/jobs');
-    agentState.jobs = data.jobs || [];
+    const [jobsData, upiData] = await Promise.all([
+      agentFetch('/api/agent/jobs'),
+      agentFetch('/api/agent/upi-bookings').catch(() => ({ bookings: [] })),
+    ]);
+    agentState.jobs = jobsData.jobs || [];
+    agentState.upiBookings = upiData.bookings || [];
   } catch (err) {
     agentState.error = err?.message || 'Unable to load jobs.';
   } finally {
@@ -711,6 +941,28 @@ async function loadJobs() {
 function bindJobsEvents(container) {
   container.querySelector('#yg-jobs-refresh')?.addEventListener('click', loadJobs);
   container.querySelector('#yg-jobs-retry')?.addEventListener('click', loadJobs);
+  container.querySelectorAll('[data-agent-upi-verify]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const bookingId = btn.getAttribute('data-agent-upi-verify');
+      const action = btn.getAttribute('data-agent-upi-action');
+      btn.disabled = true;
+      try {
+        const res = await agentFetch(`/api/agent/upi-bookings/${encodeURIComponent(bookingId)}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        });
+        agentState.banner = {
+          type: action === 'approve' ? 'ok' : 'info',
+          text: action === 'approve' ? 'UTR verified and job confirmed.' : 'Payment marked as rejected.',
+        };
+        await loadJobs();
+      } catch (err) {
+        agentState.banner = { type: 'err', text: err?.message || 'Unable to verify UTR.' };
+        btn.disabled = false;
+        renderMain();
+      }
+    });
+  });
   container.querySelectorAll('[data-job-id]').forEach(btn => {
     btn.addEventListener('click', async () => {
       try {
@@ -728,6 +980,76 @@ function bindJobsEvents(container) {
   });
 }
 
+function openAgentPreviewModal(profile = {}) {
+  let bd = document.getElementById('yg-modal-backdrop');
+  if (!bd) {
+    bd = document.createElement('div');
+    bd.id = 'yg-modal-backdrop';
+    bd.className = 'yg-modal-backdrop';
+    document.body.appendChild(bd);
+  }
+  const hasUpi = Boolean(profile.upiId);
+  const hasBio = Boolean(profile.bio && profile.bio.length >= 20);
+  const hasPhoto = Boolean(profile.photoUrl);
+  const hasPrice = Number(profile.startingPriceINR) >= 100;
+  const steps = [
+    { n: '1', title: 'Traveler Discovers You', desc: 'Travelers browse Find Experts by city & category and see your verified badge, starting fee, bio, and rating.' },
+    { n: '2', title: 'Discuss & Send Quote', desc: 'Traveler sends a trip request. You discuss requirements together and send a finalized INR quote.' },
+    { n: '3', title: '100% Direct UPI Payment', desc: 'Once finalized, the traveler scans a UPI QR generated from YOUR Payout UPI ID and submits their 12-digit UTR (₹0 platform cut!).' },
+    { n: '4', title: '3 Free Deals -> Partner Plan', desc: 'Your first 3 confirmed deals are 100% free. After 3 deals, activate Starter (₹499/mo) or Pro (₹1,499/mo) via Admin UPI.' }
+  ];
+  bd.innerHTML = `
+    <div class="yg-modal" role="dialog" aria-modal="true" aria-labelledby="yg-demo-title" style="max-width:600px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+        <div>
+          <span class="yg-pill" style="background:rgba(16,55,40,0.1); color:#103728;">Partner Onboarding Preview</span>
+          <h2 id="yg-demo-title" style="margin:6px 0 0; font-family:var(--font-display); font-size:1.25rem;">How YatraSathi Works &amp; How to Attract Travelers</h2>
+        </div>
+        <button type="button" class="btn btn-secondary" id="yg-demo-close" style="min-height:32px; padding:4px 10px;">Close</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px;">
+        ${steps.map(st => `
+          <div style="background:var(--color-surface-muted); border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px 12px;">
+            <div style="font-weight:800; font-size:0.84rem; color:#103728;">Step ${st.n}: ${esc(st.title)}</div>
+            <div style="font-size:0.8rem; color:var(--color-text-secondary); margin-top:4px; line-height:1.45;">${esc(st.desc)}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div style="background:#FFFBF2; border:1px solid rgba(217,119,6,0.3); border-radius:var(--radius-md); padding:12px;">
+        <div style="font-weight:800; font-size:0.85rem; color:#92400e; margin-bottom:6px;">Attraction Checklist (Boost Your Bookings)</div>
+        <ul style="margin:0; padding-left:18px; font-size:0.82rem; color:var(--color-text-secondary); display:flex; flex-direction:column; gap:4px;">
+          <li>${hasUpi ? '✅' : '⬜'} <strong>Set Payout UPI ID</strong> ${hasUpi ? `(${esc(profile.upiId)})` : '— required so travelers can pay you directly'}</li>
+          <li>${hasPrice ? '✅' : '⬜'} <strong>Set Transparent Starting Price</strong> (${formatINR(profile.startingPriceINR || 1500)})</li>
+          <li>${hasBio ? '✅' : '⬜'} <strong>Write a Detailed Bio</strong> (highlight local routes, languages, &amp; inclusions)</li>
+          <li>${hasPhoto ? '✅' : '⬜'} <strong>Add a Profile Photo</strong> (profiles with photos get higher trust)</li>
+        </ul>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-secondary" id="yg-demo-profile">Complete Profile</button>
+        <button type="button" class="btn btn-primary" id="yg-demo-gotit">Got It — Start Using Portal</button>
+      </div>
+    </div>
+  `;
+  bd.hidden = false;
+  const markSeenAndClose = async (goProfile = false) => {
+    bd.hidden = true;
+    bd.innerHTML = '';
+    if (agentState.overview?.profile) agentState.overview.profile.onboardingPreviewSeen = true;
+    await agentFetch('/api/agent/preview-seen', { method: 'POST', body: '{}' }).catch(() => {});
+    if (goProfile) {
+      agentState.activeSection = 'profile';
+      try { history.replaceState(null, '', '#profile'); } catch {}
+      loadActiveSection();
+    }
+  };
+  bd.querySelector('#yg-demo-close')?.addEventListener('click', () => markSeenAndClose(false));
+  bd.querySelector('#yg-demo-gotit')?.addEventListener('click', () => markSeenAndClose(false));
+  bd.querySelector('#yg-demo-profile')?.addEventListener('click', () => markSeenAndClose(true));
+}
+
 function openSubscriptionPaymentModal({ planId, planName, amountINR, billingCycle }) {
   let bd = document.getElementById('yg-modal-backdrop');
   if (!bd) {
@@ -736,34 +1058,40 @@ function openSubscriptionPaymentModal({ planId, planName, amountINR, billingCycl
     bd.className = 'yg-modal-backdrop';
     document.body.appendChild(bd);
   }
+  const adminUpi = (agentState.subscription && agentState.subscription.adminUpiId) || '';
+  const upiUri = adminUpi
+    ? `upi://pay?pa=${encodeURIComponent(adminUpi)}&pn=${encodeURIComponent('YatraSathi Admin')}&am=${encodeURIComponent(String(amountINR))}&cu=INR&tn=${encodeURIComponent(`YatraSathi ${planName} (${billingCycle})`)}`
+    : '';
   bd.innerHTML = `
     <div class="yg-modal" role="dialog" aria-modal="true" aria-labelledby="yg-pay-title">
       <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2 id="yg-pay-title" style="margin:0; font-family:var(--font-display); font-size:1.2rem;">Confirm ${esc(planName)} Plan</h2>
+        <h2 id="yg-pay-title" style="margin:0; font-family:var(--font-display); font-size:1.2rem;">Pay for ${esc(planName)} Plan</h2>
         <button type="button" class="btn btn-secondary" id="yg-pay-close" style="min-height:32px; padding:4px 10px;">Close</button>
       </div>
-      <div style="background:var(--color-surface-muted); padding:10px 12px; border-radius:var(--radius-md); font-size:0.88rem;">
+      <div style="background:var(--color-surface-muted); padding:12px; border-radius:var(--radius-md); font-size:0.86rem; display:flex; flex-direction:column; gap:6px;">
         <div><strong>Plan:</strong> ${esc(planName)} (${esc(billingCycle)})</div>
-        <div><strong>Total Payable:</strong> ${formatINR(amountINR)}</div>
-        <div style="font-size:0.76rem; color:var(--color-text-muted); margin-top:4px;">Mock payment step (TODO: Razorpay Subscriptions)</div>
+        <div><strong>Amount Payable to YatraSathi Admin:</strong> <span style="font-weight:800; color:var(--color-brand-teal);">${formatINR(amountINR)}</span></div>
+        ${adminUpi
+          ? `<div><strong>Admin UPI ID:</strong> <code style="font-weight:700;">${esc(adminUpi)}</code></div>`
+          : `<div style="color:#b45309;">Admin UPI ID is not configured yet (set <code>YATRASATHI_UPI_ID</code>). You can still submit your UTR once paid.</div>`}
       </div>
+      ${upiUri ? `
+        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:10px; border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); background:#fff;">
+          <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(upiUri)}" alt="Admin UPI QR code" width="140" height="140" style="border-radius:8px; border:1px solid var(--color-border-subtle);">
+          <div style="flex:1; min-width:180px; font-size:0.82rem; color:var(--color-text-secondary); display:flex; flex-direction:column; gap:8px;">
+            <div>Scan with GPay, PhonePe, Paytm, or BHIM to pay <strong>${formatINR(amountINR)}</strong> directly to Admin.</div>
+            <a href="${esc(upiUri)}" class="btn btn-secondary" style="align-self:flex-start; min-height:34px; padding:4px 12px;">Open UPI App ↗</a>
+          </div>
+        </div>
+      ` : ''}
       <form id="yg-pay-form" style="display:flex; flex-direction:column; gap:10px;">
-        <label class="yg-field">Payment Method
-          <select class="yg-select" id="yg-pay-method">
-            <option value="upi">UPI (VPA)</option>
-            <option value="card">Card (Visa / Mastercard / RuPay)</option>
-          </select>
-        </label>
-        <label class="yg-field" id="yg-pay-upi-wrap">UPI ID
-          <input type="text" class="yg-input" id="yg-pay-upi" value="partner@upi" placeholder="name@upi">
-        </label>
-        <label class="yg-field" id="yg-pay-card-wrap" hidden>Card Number
-          <input type="text" class="yg-input" id="yg-pay-card" placeholder="4111 1111 1111 1111" inputmode="numeric">
+        <label class="yg-field">12-Digit UTR / Transaction Reference ID *
+          <input type="text" class="yg-input" id="yg-pay-utr" placeholder="e.g. 432198765432" required minlength="10" maxlength="24" style="text-transform:uppercase;">
         </label>
         <div id="yg-pay-err" style="color:#b91c1c; font-size:0.82rem;" hidden></div>
         <div style="display:flex; justify-content:flex-end; gap:8px;">
           <button type="button" class="btn btn-secondary" id="yg-pay-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="yg-pay-submit">Pay ${formatINR(amountINR)}</button>
+          <button type="submit" class="btn btn-primary" id="yg-pay-submit">Submit UTR for Admin Verification</button>
         </div>
       </form>
     </div>
@@ -773,47 +1101,27 @@ function openSubscriptionPaymentModal({ planId, planName, amountINR, billingCycl
   bd.querySelector('#yg-pay-close')?.addEventListener('click', close);
   bd.querySelector('#yg-pay-cancel')?.addEventListener('click', close);
 
-  const methodSel = bd.querySelector('#yg-pay-method');
-  const upiWrap = bd.querySelector('#yg-pay-upi-wrap');
-  const cardWrap = bd.querySelector('#yg-pay-card-wrap');
-  methodSel?.addEventListener('change', () => {
-    const isCard = methodSel.value === 'card';
-    upiWrap.hidden = isCard;
-    cardWrap.hidden = !isCard;
-  });
-
   bd.querySelector('#yg-pay-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = bd.querySelector('#yg-pay-err');
-    const isCard = methodSel.value === 'card';
-    const upi = bd.querySelector('#yg-pay-upi').value.trim();
-    const card = bd.querySelector('#yg-pay-card').value.replace(/\s+/g, '');
-    if (!isCard && !validateUpiVpa(upi)) {
-      errEl.textContent = 'Please enter a valid UPI VPA (e.g. name@upi).';
-      errEl.hidden = false;
-      return;
-    }
-    if (isCard && !validateLuhn(card)) {
-      errEl.textContent = 'Please enter a valid card number.';
+    const utr = bd.querySelector('#yg-pay-utr').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{10,24}$/.test(utr)) {
+      errEl.textContent = 'Enter a valid 10-24 character UTR / Transaction Reference ID.';
       errEl.hidden = false;
       return;
     }
     const submitBtn = bd.querySelector('#yg-pay-submit');
     submitBtn.disabled = true;
     try {
-      const res = await agentFetch('/api/agent/subscription/change', {
+      await agentFetch('/api/agent/subscription/upi-submit', {
         method: 'POST',
-        body: JSON.stringify({
-          planId,
-          billingCycle,
-          paymentRef: `MOCK_${isCard ? 'CARD' : 'UPI'}_${Date.now()}`,
-        }),
+        body: JSON.stringify({ planId, billingCycle, utr }),
       });
       close();
-      agentState.banner = { type: 'ok', text: res.message };
+      agentState.banner = { type: 'ok', text: `UTR ${utr} submitted! Admin will verify and activate your plan shortly.` };
       await loadSubscription();
     } catch (err) {
-      errEl.textContent = err?.message || 'Payment failed.';
+      errEl.textContent = err?.message || 'Could not submit UTR.';
       errEl.hidden = false;
       submitBtn.disabled = false;
     }
@@ -890,6 +1198,28 @@ function renderSubscriptionSection() {
                 </article>
               `;
             }).join('')}
+          </div>
+
+          <div class="yg-card">
+            <h3 style="margin:0 0 10px; font-family:var(--font-display); font-size:1.05rem;">Subscription UPI Payments (${(s.upiOrders || []).length})</h3>
+            ${(s.upiOrders || []).length === 0
+              ? `<p class="section-subtitle" style="margin:0;">No UPI subscription payments submitted yet.</p>`
+              : `<div style="overflow-x:auto;">
+                  <table style="width:100%; border-collapse:collapse; font-size:0.84rem; text-align:left;">
+                    <thead><tr style="border-bottom:1.5px solid var(--color-border-subtle);"><th style="padding:8px;">UTR</th><th style="padding:8px;">Plan</th><th style="padding:8px;">Amount</th><th style="padding:8px;">Status</th><th style="padding:8px;">Submitted</th></tr></thead>
+                    <tbody>
+                      ${s.upiOrders.map(o => `
+                        <tr style="border-bottom:1px solid var(--color-border-subtle);">
+                          <td style="padding:8px; font-family:monospace; font-weight:700;">${esc(o.upi_ref)}</td>
+                          <td style="padding:8px; text-transform:capitalize;">${esc(o.plan_id)} (${esc(o.billing_cycle)})</td>
+                          <td style="padding:8px;">${formatINR(o.amount_inr)}</td>
+                          <td style="padding:8px;">${esc(o.status)}</td>
+                          <td style="padding:8px;">${esc(String(o.created_at || '').slice(0, 10))}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>`}
           </div>
 
           <div class="yg-card">
@@ -1358,8 +1688,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }).catch(() => {});
     window.location.replace('/index.html');
   };
+  document.getElementById('yg-demo-btn')?.addEventListener('click', () => {
+    openAgentPreviewModal(agentState.overview?.profile || agentState.profile || {});
+  });
   document.getElementById('yg-logout-btn')?.addEventListener('click', doLogout);
   document.getElementById('yg-guard-logout')?.addEventListener('click', doLogout);
+  document.getElementById('yg-logout-all-btn')?.addEventListener('click', async () => {
+    if (!confirm('Log out from ALL devices and browsers?')) return;
+    await fetch('/api/auth/logout-all', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
+    }).catch(() => {});
+    window.location.replace('/index.html');
+  });
 
   document.querySelectorAll('[data-agent-section]').forEach(btn => {
     btn.addEventListener('click', () => {

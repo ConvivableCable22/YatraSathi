@@ -427,6 +427,7 @@
           <ul class="footer-links">
             <li><button class="footer-link btn-open-auth" data-mode="signin" type="button" style="text-align: left; padding: 0;">Sign In to Account</button></li>
             <li><button class="footer-link btn-open-auth" data-mode="signup" type="button" style="text-align: left; padding: 0;">Create Free Account</button></li>
+            <li><a href="/terms.html" class="footer-link">Terms, Privacy &amp; 12h Refund Policy</a></li>
           </ul>
         </div>
       </div>
@@ -496,6 +497,48 @@
           <span class="modal-field-error" id="user-password-error" role="alert" aria-live="polite"></span>
         </div>
 
+        <div id="agent-signup-fields" style="display: none; background: #FAF7F0; border: 1px solid rgba(16, 55, 40, 0.14); border-radius: 12px; padding: 12px; margin-bottom: 14px;">
+          <div style="font-size: 0.78rem; font-weight: 800; color: #103728; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 10px;">Compulsory Agent Verification &amp; Payout</div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px;">
+            <div class="modal-form-group" style="margin-bottom: 0;">
+              <label class="modal-label" for="agent-phone">Phone Number *</label>
+              <input class="modal-input" type="tel" id="agent-phone" placeholder="+91 9876543210" autocomplete="tel">
+            </div>
+            <div class="modal-form-group" style="margin-bottom: 0;">
+              <label class="modal-label" for="agent-city">Service City *</label>
+              <input class="modal-input" type="text" id="agent-city" value="Jaipur" placeholder="e.g. Jaipur">
+            </div>
+            <div class="modal-form-group" style="margin-bottom: 0;">
+              <label class="modal-label" for="agent-category">Sector / Category *</label>
+              <select class="modal-input" id="agent-category">
+                <option value="Guided Tours">Guided Tours</option>
+                <option value="Travel Agency">Travel Agency</option>
+                <option value="Cab &amp; Transport Agency">Cab &amp; Transport Agency</option>
+                <option value="Hotel / Stay Partner">Hotel / Stay Partner</option>
+                <option value="Bus Operator">Bus Operator</option>
+              </select>
+            </div>
+            <div class="modal-form-group" style="margin-bottom: 0;">
+              <label class="modal-label" for="agent-aadhaar">Aadhaar Number (12 digits) *</label>
+              <input class="modal-input" type="text" id="agent-aadhaar" inputmode="numeric" maxlength="14" placeholder="1234 5678 9012">
+            </div>
+            <div class="modal-form-group" style="margin-bottom: 0;">
+              <label class="modal-label" for="agent-dl">Driving License No. *</label>
+              <input class="modal-input" type="text" id="agent-dl" placeholder="RJ14 20200012345">
+            </div>
+            <div class="modal-form-group" style="margin-bottom: 0;">
+              <label class="modal-label" for="agent-agency-license">Agency / Guide License No. *</label>
+              <input class="modal-input" type="text" id="agent-agency-license" placeholder="RTDC-AG-1042">
+            </div>
+          </div>
+          <div class="modal-form-group" style="margin-top: 10px; margin-bottom: 0;">
+            <label class="modal-label" for="agent-upi">Agent Payout UPI ID * <span style="font-weight:500;color:#5B6D65;">(100% of traveler payments go here)</span></label>
+            <input class="modal-input" type="text" id="agent-upi" placeholder="yourname@okaxis">
+          </div>
+        </div>
+
+        <div id="auth-turnstile-widget" style="margin-bottom: 12px;"></div>
+
         <div id="auth-form-error" class="modal-form-error" role="alert" aria-live="polite" hidden></div>
 
         <button class="btn btn-primary modal-submit-btn" id="auth-submit-btn" type="submit">
@@ -526,6 +569,7 @@
           <input class="modal-input" type="email" id="forgot-email" placeholder="name@example.com" required autocomplete="email" aria-describedby="forgot-email-error">
           <span class="modal-field-error" id="forgot-email-error" role="alert" aria-live="polite"></span>
         </div>
+        <div id="forgot-turnstile-widget" style="margin-bottom: 12px;"></div>
         <div id="forgot-status-msg" role="status" aria-live="polite" style="display: none; font-size: 0.875rem; padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; background: #F0F7F4; color: #1B4332;"></div>
         <button class="btn btn-primary modal-submit-btn" id="btn-send-reset" type="submit">Send Reset Email</button>
         <button type="button" id="btn-back-signin" style="width: 100%; margin-top: 8px; background: none; border: none; color: var(--color-text-secondary, #4A5568); font-size: 0.875rem; font-weight: 600; cursor: pointer; padding: 6px;">← Back to Sign In</button>

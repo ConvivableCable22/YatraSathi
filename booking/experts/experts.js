@@ -39,10 +39,30 @@ const expertsState = {
   mobileFiltersOpen: false,
   loading: false,
   selectedRequestId: null,
-  dialog: null, // { type: 'profile'|'request'|'deposit'|'report'|'review', ... }
+  upiBookings: [],
+  upiBookingsLoading: false,
+  dialog: null, // { type: 'profile'|'request'|'deposit'|'direct_upi'|'report'|'review', ... }
   onChanged: null,
   showToast: null,
 };
+
+async function refreshServerUpiBookings(force = false) {
+  if (expertsState.upiBookingsLoading && !force) return;
+  expertsState.upiBookingsLoading = true;
+  try {
+    const res = await fetch('/api/experts/bookings', { credentials: 'include' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.bookings)) {
+        expertsState.upiBookings = data.bookings;
+      }
+    }
+  } catch {
+    // Offline or unauthenticated; keep existing list
+  } finally {
+    expertsState.upiBookingsLoading = false;
+  }
+}
 
 function initials(name) {
   return String(name || 'LE')
@@ -283,7 +303,44 @@ function renderMyRequests() {
 
 function renderQuotesTab() {
   const quotes = getQuotes();
-  if (!quotes.length) {
+  const upiBookings = expertsState.upiBookings || [];
+  const upiSection = upiBookings.length ? `
+    <div style="display:flex; flex-direction:column; gap:10px; margin-bottom:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <h2 class="yb-results-count" style="margin:0;">Direct-to-Agent UPI Bookings (${upiBookings.length})</h2>
+        <span class="yb-chip" style="background:var(--color-state-success-bg); color:var(--color-state-success);">100% to Agent UPI · 0% Platform Fee</span>
+      </div>
+      <div class="ye-quotes-compare">
+        ${upiBookings.map(b => {
+          const stLabel = String(b.status || '').replace(/_/g, ' ').toUpperCase();
+          return `
+            <article class="ye-card">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                <div>
+                  <strong style="font-family:var(--font-display);">${esc(b.agentName || 'Verified Agent')}</strong>
+                  <div class="yb-airport-sub">${esc(b.city || '')} · ${esc(b.category || 'Expert')}</div>
+                </div>
+                <span class="yb-chip">${esc(stLabel)}</span>
+              </div>
+              <div style="font-family:var(--font-display); font-size:1.25rem; font-weight:700; color:var(--color-brand-teal);">
+                ${formatCurrency(b.amountInr)}
+              </div>
+              <div class="yb-airport-sub">
+                ${b.upiRef ? `UTR: <code>${esc(b.upiRef)}</code>` : 'Awaiting 12-digit UTR submission'}
+                ${b.agentUpiId ? ` · Agent UPI: <code>${esc(b.agentUpiId)}</code>` : ''}
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:auto;">
+                ${(b.status === 'pending_payment' || b.status === 'rejected') ? `<button type="button" class="btn btn-primary" data-open-upi-booking="${esc(b.id)}">Pay &amp; Submit UTR</button>` : ''}
+                ${b.canCancelRefund ? `<button type="button" class="btn btn-secondary" data-cancel-upi-booking="${esc(b.id)}">Cancel / Refund (12h)</button>` : ''}
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  if (!quotes.length && !upiBookings.length) {
     return `
       <div class="yb-empty-state">
         <h3 style="margin:0; font-family:var(--font-display);">No quotes received yet</h3>
@@ -295,7 +352,8 @@ function renderQuotesTab() {
 
   return `
     <div style="display:flex; flex-direction:column; gap:14px;">
-      <h2 class="yb-results-count">Compare Quotes (${quotes.length})</h2>
+      ${upiSection}
+      ${quotes.length ? `<h2 class="yb-results-count">Compare Quotes (${quotes.length})</h2>` : ''}
       <div class="ye-quotes-compare">
         ${quotes.map(q => {
           const req = getRequestById(q.requestId);
@@ -311,11 +369,11 @@ function renderQuotesTab() {
               <div style="font-family:var(--font-display); font-size:1.35rem; font-weight:700; color:var(--color-brand-teal);">
                 ${formatCurrency(q.totalINR)}
               </div>
-              <div class="yb-airport-sub">25% Deposit on acceptance: <strong>${formatCurrency(q.depositINR)}</strong></div>
+              <div class="yb-airport-sub">25% Deposit on acceptance: <strong>${formatCurrency(q.depositINR)}</strong> · 100% direct to agent UPI</div>
               <p style="margin:0; font-size:0.875rem; color:var(--color-text-secondary);">${esc(q.inclusions)}</p>
               ${q.status === 'Pending' ? `
                 <div style="display:flex; gap:8px; margin-top:auto;">
-                  <button type="button" class="btn btn-primary" data-accept-quote="${esc(q.id)}" style="flex:1;">Accept &amp; Pay Deposit</button>
+                  <button type="button" class="btn btn-primary" data-accept-quote="${esc(q.id)}" style="flex:1;">Pay Agent Directly via UPI</button>
                   <button type="button" class="btn btn-secondary" data-decline-quote="${esc(q.id)}">Decline</button>
                 </div>
               ` : ''}
@@ -558,10 +616,32 @@ function renderExpertsDialog() {
       <div id="ye-req-err" class="yb-error-banner" style="display:none;" role="alert"></div>
     `;
     footer = `<button type="button" class="btn btn-primary" id="ye-req-submit">Send Quote Request →</button>`;
+  } else if (d.type === 'direct_upi') {
+    const b = d.booking;
+    if (!b) { expertsState.dialog = null; host.innerHTML = ''; return; }
+    title = `Pay Agent Directly via UPI (${formatCurrency(b.amountInr)})`;
+    body = `
+      <div class="yb-breakdown-box">
+        <div class="yb-breakdown-row"><span>Verified Agent</span><strong>${esc(b.agentName || 'Local Expert')}</strong></div>
+        <div class="yb-breakdown-row"><span>Agent Payout UPI</span><code>${esc(b.agentUpiId || '')}</code></div>
+        <div class="yb-breakdown-row total"><span>Amount Due (100% to Agent)</span><span>${formatCurrency(b.amountInr)}</span></div>
+      </div>
+      <div style="display:flex; flex-direction:column; align-items:center; gap:8px; margin:12px 0;">
+        ${d.qrUrl ? `<img src="${esc(d.qrUrl)}" alt="Agent UPI QR Code" width="190" height="190" style="border-radius:8px; border:1px solid var(--color-border-default); background:#fff; padding:6px;">` : ''}
+        ${d.upiUri ? `<a class="btn btn-secondary" href="${esc(d.upiUri)}" target="_blank" rel="noopener">Open in UPI App →</a>` : ''}
+      </div>
+      <div class="yb-field">
+        <label for="ye-upi-utr">12-Digit UTR / UPI Transaction Reference</label>
+        <input id="ye-upi-utr" class="yb-input" type="text" inputmode="numeric" maxlength="12" placeholder="Enter 12-digit UTR (e.g. 412345678901)" />
+      </div>
+      <p class="yb-airport-sub" style="margin:4px 0 0;">12-hour cancellation &amp; refund window applies after confirmation. See <a href="/terms.html" target="_blank">Terms &amp; Refund Policy</a>.</p>
+      <div id="ye-upi-err" class="yb-error-banner" style="display:none;" role="alert"></div>
+    `;
+    footer = `<button type="button" class="btn btn-primary" id="ye-upi-submit-utr">Submit 12-Digit UTR →</button>`;
   } else if (d.type === 'deposit') {
     const q = getQuotes().find(x => x.id === d.quoteId);
     if (!q) { expertsState.dialog = null; host.innerHTML = ''; return; }
-    title = `Pay 25% Deposit (${formatCurrency(q.depositINR)})`;
+    title = `Prototype Deposit (${formatCurrency(q.depositINR)})`;
     body = `
       <div class="yb-breakdown-box">
         <div class="yb-breakdown-row"><span>Expert</span><strong>${esc(q.expertName)}</strong></div>
@@ -572,6 +652,7 @@ function renderExpertsDialog() {
         <label for="ye-dep-upi">Mock UPI ID (e.g. aarav@okicici) or 16-digit Card</label>
         <input id="ye-dep-upi" class="yb-input" type="text" value="aarav@okicici" />
       </div>
+      <p class="yb-airport-sub" style="margin:4px 0 0; color:var(--color-state-success); font-weight:600;">Prototype Transition — ₹0 deducted from your account</p>
       <div id="ye-dep-err" class="yb-error-banner" style="display:none;" role="alert"></div>
     `;
     footer = `<button type="button" class="btn btn-primary" id="ye-dep-pay">Confirm &amp; Pay ${formatCurrency(q.depositINR)} →</button>`;
@@ -690,6 +771,36 @@ function renderExpertsDialog() {
     }
   });
 
+  host.querySelector('#ye-upi-submit-utr')?.addEventListener('click', async () => {
+    const utr = (host.querySelector('#ye-upi-utr')?.value || '').trim();
+    const errEl = host.querySelector('#ye-upi-err');
+    if (!/^\d{12}$/.test(utr)) {
+      errEl.textContent = 'Enter a valid 12-digit numeric UTR reference number.';
+      errEl.style.display = 'block';
+      return;
+    }
+    const btn = host.querySelector('#ye-upi-submit-utr');
+    btn.disabled = true;
+    try {
+      const res = await fetch(`/api/experts/bookings/${encodeURIComponent(d.booking.id)}/submit-utr`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ utr }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not submit UTR.');
+      await refreshServerUpiBookings(true);
+      close();
+      toast('UTR submitted! Waiting for agent verification.');
+      notifyChange();
+    } catch (err) {
+      errEl.textContent = err?.message || 'Unable to submit UTR.';
+      errEl.style.display = 'block';
+      btn.disabled = false;
+    }
+  });
+
   host.querySelector('#ye-dep-pay')?.addEventListener('click', () => {
     const val = host.querySelector('#ye-dep-upi')?.value.trim() || '';
     const errEl = host.querySelector('#ye-dep-err');
@@ -734,6 +845,10 @@ export function renderExpertsSection(subTab, opts = {}) {
   expertsState.onNavigateExpertsTab = opts.onNavigateExpertsTab || null;
 
   syncApprovedExpertsFromServer(() => notifyChange());
+  if (subTab === 'quotes' && !expertsState.upiBookingsSynced) {
+    expertsState.upiBookingsSynced = true;
+    refreshServerUpiBookings(true).then(() => notifyChange());
+  }
 
   let body = '';
   if (subTab === 'find') body = renderFindExperts();
@@ -877,9 +992,53 @@ export function bindExpertsEvents(rootEl) {
 
   // Quotes
   rootEl.querySelectorAll('[data-accept-quote]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      expertsState.dialog = { type: 'deposit', quoteId: btn.getAttribute('data-accept-quote') };
+    btn.addEventListener('click', async () => {
+      const quoteId = btn.getAttribute('data-accept-quote');
+      try {
+        const res = await fetch(`/api/experts/quotes/${encodeURIComponent(quoteId)}/book-upi`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok && data.booking) {
+          await refreshServerUpiBookings(true);
+          expertsState.dialog = { type: 'direct_upi', booking: data.booking, upiUri: data.upiUri, qrUrl: data.qrUrl };
+          renderExpertsDialog();
+          return;
+        }
+      } catch {
+        // Fallback to prototype local deposit modal if quote is a local demo quote or unauthenticated
+      }
+      expertsState.dialog = { type: 'deposit', quoteId };
       renderExpertsDialog();
+    });
+  });
+  rootEl.querySelectorAll('[data-open-upi-booking]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const b = (expertsState.upiBookings || []).find(x => x.id === btn.getAttribute('data-open-upi-booking'));
+      if (!b) return;
+      expertsState.dialog = { type: 'direct_upi', booking: b, upiUri: b.upiUri, qrUrl: b.qrUrl };
+      renderExpertsDialog();
+    });
+  });
+  rootEl.querySelectorAll('[data-cancel-upi-booking]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const bookingId = btn.getAttribute('data-cancel-upi-booking');
+      try {
+        const res = await fetch(`/api/experts/bookings/${encodeURIComponent(bookingId)}/cancel-refund`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Traveler requested cancellation within 12h window' }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Cancellation failed');
+        await refreshServerUpiBookings(true);
+        toast(data.status === 'refund_requested' ? '12h refund requested! Agent will process your refund.' : 'Booking cancelled.');
+        notifyChange();
+      } catch (err) {
+        toast(err?.message || 'Unable to cancel booking.');
+      }
     });
   });
   rootEl.querySelectorAll('[data-decline-quote]').forEach(btn => {

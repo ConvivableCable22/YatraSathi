@@ -24,6 +24,7 @@ import { handleOtpVerifyRoutes, consumeOtpActionToken } from './otp-verify.mjs';
 import { handlePaymentsRequest, handlePublicConfig } from './integrations.mjs';
 import { handleGoogleOtpRequest, interceptGoogleOAuthCallback } from './otp.mjs';
 import {
+  checkPasswordNotPwned,
   handleRoleAuthRequest,
   resolveRoleAuthSession,
   requireAuth,
@@ -61,6 +62,13 @@ export async function handleCompletePasswordReset(request, env, deps = {}) {
   if (!rawToken || newPassword.length < 8) {
     return new Response(
       JSON.stringify({ ok: false, code: 'INVALID_RESET_PAYLOAD', message: 'Valid reset token and 8+ character password required.' }),
+      { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
+    );
+  }
+  const pwnedCheck = await checkPasswordNotPwned(newPassword, deps);
+  if (pwnedCheck.pwned) {
+    return new Response(
+      JSON.stringify({ ok: false, code: 'PWNED_PASSWORD', message: 'This password has appeared in a known data breach. Please choose a stronger, unique password.' }),
       { status: 400, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
     );
   }
@@ -165,7 +173,7 @@ function withSecurityHeaders(response, request, env) {
   if (!headers.has('Content-Security-Policy')) {
     headers.set(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://accounts.google.com https://nominatim.openstreetmap.org; frame-ancestors 'none'; base-uri 'self'; object-src 'none';"
+      "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://accounts.google.com https://nominatim.openstreetmap.org https://challenges.cloudflare.com; frame-src 'self' https://challenges.cloudflare.com; form-action 'self' https://accounts.google.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none';"
     );
   }
   const isHttps = url.protocol === 'https:' && url.hostname !== '127.0.0.1' && url.hostname !== 'localhost';
@@ -179,6 +187,62 @@ function withSecurityHeaders(response, request, env) {
     status: response.status,
     statusText: response.statusText,
     headers,
+  });
+}
+
+async function enforceIpRateLimit(request, env, bindingName, keyPrefix) {
+  const limiter = env?.[bindingName];
+  if (!limiter || typeof limiter.limit !== 'function') return null;
+  const ip = request.headers.get('CF-Connecting-IP') || '127.0.0.1';
+  try {
+    const res = await limiter.limit({ key: `${keyPrefix}:${ip}` });
+    if (res && res.success === false) {
+      return new Response(JSON.stringify({
+        ok: false,
+        code: 'RATE_LIMITED',
+        message: 'Too many requests from this IP. Please wait a minute and try again.'
+      }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', 'Retry-After': '60' }
+      });
+    }
+  } catch {}
+  return null;
+}
+
+async function verifyTurnstileRequest(request, env, token) {
+  const secret = String(env?.TURNSTILE_SECRET_KEY || '').trim().replace(/^['"]|['"]$/g, '');
+  if (!secret) return null;
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) {
+    return new Response(JSON.stringify({
+      ok: false,
+      code: 'TURNSTILE_REQUIRED',
+      message: 'Please complete the security verification check and try again.'
+    }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json; charset=utf-8' }
+    });
+  }
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const body = new URLSearchParams({ secret, response: cleanToken });
+  if (ip) body.set('remoteip', ip);
+  try {
+    const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data && data.success) return null;
+  } catch {}
+  return new Response(JSON.stringify({
+    ok: false,
+    code: 'TURNSTILE_FAILED',
+    message: 'Security verification failed. Please refresh the check and try again.'
+  }), {
+    status: 403,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' }
   });
 }
 
@@ -236,14 +300,25 @@ async function handleWorkerFetch(request, env, ctx) {
     }
 
     if (url.pathname === '/api/auth/forgot-password' && request.method === 'POST') {
+      const rl = await enforceIpRateLimit(request, env, 'RESET_IP_LIMITER', 'reset');
+      if (rl) return withCors(rl, corsOrigin);
+      const fpBody = await request.clone().json().catch(() => ({}));
+      const tsErr = await verifyTurnstileRequest(request, env, fpBody?.cfTurnstileToken);
+      if (tsErr) return withCors(tsErr, corsOrigin);
       return withCors(await handleForgotPassword(request, env, ctx), corsOrigin);
     }
 
     if (url.pathname === '/api/auth/reset-password' && request.method === 'POST') {
+      const rl = await enforceIpRateLimit(request, env, 'RESET_IP_LIMITER', 'reset');
+      if (rl) return withCors(rl, corsOrigin);
       return withCors(await handleCompletePasswordReset(request, env), corsOrigin);
     }
 
     if (url.pathname.startsWith('/api/auth/google-otp/')) {
+      if (request.method === 'POST') {
+        const rl = await enforceIpRateLimit(request, env, 'AUTH_IP_LIMITER', 'gotp');
+        if (rl) return withCors(rl, corsOrigin);
+      }
       return withCors(await handleGoogleOtpRequest(request, env), corsOrigin);
     }
 
@@ -259,7 +334,74 @@ async function handleWorkerFetch(request, env, ctx) {
       return withCors(finalResp, corsOrigin);
     }
 
+    if (url.pathname === '/api/auth/logout-all' && request.method === 'POST') {
+      const rl = await enforceIpRateLimit(request, env, 'AUTH_IP_LIMITER', 'auth');
+      if (rl) return withCors(rl, corsOrigin);
+      const csrf = checkCsrf(request, env);
+      if (!csrf.ok) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'CSRF_FAILED', message: csrf.reason }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const sessionUser = await resolveSessionUser(request, env).catch(() => null);
+      if (!sessionUser) {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'UNAUTHENTICATED', message: 'Authentication required.' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(sessionUser.id).run().catch(() => {});
+      await env.DB.prepare(`DELETE FROM session WHERE userId = ?`).bind(sessionUser.id).run().catch(() => {});
+      if (sessionUser.email) {
+        await env.DB.prepare(`DELETE FROM session WHERE userId IN (SELECT id FROM user WHERE lower(email) = lower(?))`).bind(sessionUser.email).run().catch(() => {});
+        await env.DB.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE lower(email) = lower(?))`).bind(sessionUser.email).run().catch(() => {});
+      }
+      await env.DB.prepare(
+        `INSERT INTO audit_log (id, actor_id, action, target, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+      ).bind(crypto.randomUUID(), sessionUser.id, 'auth.logout_all', sessionUser.id, '{}', new Date().toISOString()).run().catch(() => {});
+
+      const isHttps = url.protocol === 'https:';
+      const sec = isHttps ? '; Secure' : '';
+      const headers = new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      headers.append('Set-Cookie', `ys_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${sec}`);
+      headers.append('Set-Cookie', `better-auth.session_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${sec}`);
+      headers.append('Set-Cookie', `__Secure-better-auth.session_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Secure`);
+      return withCors(new Response(JSON.stringify({ ok: true }), { status: 200, headers }), corsOrigin);
+    }
+
     if (url.pathname.startsWith('/api/auth/')) {
+      if (request.method === 'POST') {
+        const rl = await enforceIpRateLimit(request, env, 'AUTH_IP_LIMITER', 'auth');
+        if (rl) return withCors(rl, corsOrigin);
+      }
+      if (request.method === 'POST' && (
+        url.pathname === '/api/auth/login' ||
+        url.pathname === '/api/auth/signup' ||
+        url.pathname === '/api/auth/sign-in/email' ||
+        url.pathname === '/api/auth/sign-up/email'
+      )) {
+        const authBody = await request.clone().json().catch(() => ({}));
+        const tsErr = await verifyTurnstileRequest(request, env, authBody?.cfTurnstileToken);
+        if (tsErr) return withCors(tsErr, corsOrigin);
+      }
+      if (url.pathname === '/api/auth/sign-up/email' && request.method === 'POST') {
+        const cloned = request.clone();
+        const suBody = await cloned.json().catch(() => ({}));
+        if (suBody && typeof suBody.password === 'string' && suBody.password.length >= 8) {
+          const pwnedCheck = await checkPasswordNotPwned(suBody.password);
+          if (pwnedCheck.pwned) {
+            return withCors(new Response(JSON.stringify({
+              ok: false,
+              code: 'PWNED_PASSWORD',
+              message: 'This password has appeared in a known data breach. Please choose a stronger, unique password.'
+            }), {
+              status: 400,
+              headers: { 'Content-Type': 'application/json; charset=utf-8' }
+            }), corsOrigin);
+          }
+        }
+      }
       const roleAuthResp = await handleRoleAuthRequest(request, env);
       if (roleAuthResp) {
         return withCors(roleAuthResp, corsOrigin);
@@ -309,7 +451,11 @@ async function handleWorkerFetch(request, env, ctx) {
       }), corsOrigin);
     }
 
-    if (url.pathname.startsWith('/api/experts/requests') || url.pathname.startsWith('/api/experts/quotes')) {
+    if (
+      url.pathname.startsWith('/api/experts/requests') ||
+      url.pathname.startsWith('/api/experts/quotes') ||
+      url.pathname.startsWith('/api/experts/bookings')
+    ) {
       return withCors(await handleUserExpertsRequest(request, env), corsOrigin);
     }
 
@@ -490,6 +636,10 @@ async function handleWorkerFetch(request, env, ctx) {
     }
 
     if (url.pathname === '/api/otp/send' || url.pathname === '/api/otp/verify') {
+      if (request.method === 'POST') {
+        const rl = await enforceIpRateLimit(request, env, 'AUTH_IP_LIMITER', 'otp');
+        if (rl) return withCors(rl, corsOrigin);
+      }
       const sessionUser = await resolveSessionUser(request, env).catch(() => null);
       return withCors(await handleOtpVerifyRoutes(request, env, sessionUser), corsOrigin);
     }
@@ -538,6 +688,10 @@ async function handleWorkerFetch(request, env, ctx) {
     }
 
     if (url.pathname.startsWith('/api/workspace/')) {
+      if (request.method === 'POST' && url.pathname.endsWith('/ai-itinerary')) {
+        const rl = await enforceIpRateLimit(request, env, 'AI_IP_LIMITER', 'ai');
+        if (rl) return withCors(rl, corsOrigin);
+      }
       const sessionUser = await resolveSessionUser(request, env);
       return withCors(await handleWorkspaceRequest(request, env, sessionUser), corsOrigin);
     }
@@ -647,5 +801,11 @@ export default {
 
   async scheduled(_event, env) {
     await runOutboxAndLeaseSweeper(env);
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(
+      `UPDATE quote_upi_bookings
+       SET status = 'expired', updated_at = ?
+       WHERE status = 'pending_payment' AND expires_at <= ?`
+    ).bind(nowIso, nowIso).run().catch(() => {});
   }
 };

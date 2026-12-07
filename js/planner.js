@@ -398,7 +398,7 @@
     document.body.style.overflow = '';
   }
 
-  const COMING_SOON_SECTIONS = new Set(['bookings', 'expenses', 'achievements']);
+  const COMING_SOON_SECTIONS = new Set(['expenses', 'achievements']);
 
   function switchSection(sectionId) {
     if (sectionId === 'maps' || sectionId === 'maps-routes' || !document.getElementById(`section-${sectionId}`)) {
@@ -1473,6 +1473,26 @@
             await fetch(getApiBase() + '/api/auth/sign-out', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: '{}'
+            });
+          } catch (e) {
+            console.warn(e);
+          }
+          window.location.href = 'index.html';
+        }
+      });
+    }
+
+    const btnSignOutAll = document.getElementById('btn-sign-out-all');
+    if (btnSignOutAll) {
+      btnSignOutAll.addEventListener('click', async function () {
+        if (confirm('Sign out from ALL devices and browsers? Active sessions everywhere will be revoked.')) {
+          clearAllUserStorage();
+          try {
+            await fetch(getApiBase() + '/api/auth/logout-all', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Yatra-CSRF': '1' },
               credentials: 'include',
               body: '{}'
             });
@@ -5645,9 +5665,9 @@
               <span>Simulated Receipt:</span>
               <code>${rcptCode}</code>
             </div>
-            <p class="booking-notes">Simulated ${catState.payMethod.toUpperCase()} confirmation (demo only — not a real reservation or payment).</p>
+            <p class="booking-notes">Prototype Transition — ₹0 deducted from your account (demo ${catState.payMethod.toUpperCase()} preview — not a real reservation or charge).</p>
             <div class="booking-card-actions">
-              <span style="font-size: 0.75rem; color: var(--color-state-success); font-weight: 700;">Simulated Confirmed</span>
+              <span style="font-size: 0.75rem; color: var(--color-state-success); font-weight: 700;">Prototype Confirmed · ₹0 Deducted</span>
               <button class="btn-delete-booking" type="button" title="Delete record" aria-label="Delete booking note">Delete</button>
             </div>
           `;
@@ -5655,7 +5675,7 @@
 
           if (receiptIdEl) receiptIdEl.textContent = rcptCode;
           if (receiptSummaryEl) {
-            receiptSummaryEl.textContent = `${selected.title} • ${formatInrFromPaise(totalPaise)} via Simulated ${catState.payMethod.toUpperCase()}`;
+            receiptSummaryEl.textContent = `${selected.title} • Prototype Transition — ₹0 deducted from your account (${formatInrFromPaise(totalPaise)} demo via ${catState.payMethod.toUpperCase()})`;
           }
           if (typeof window.__yatraRecordActivity === 'function') {
             window.__yatraRecordActivity(`Simulated confirmation: ${selected.title}`);

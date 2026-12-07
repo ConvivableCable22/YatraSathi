@@ -44,6 +44,7 @@ export function handlePublicConfig(env) {
     ok: true,
     mapProvider: 'leaflet-openstreetmap',
     googleSignInEnabled: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    turnstileSiteKey: String(env.TURNSTILE_SITE_KEY || '').trim().replace(/^['"]|['"]$/g, ''),
     razorpayTestModeOnly: true,
     razorpayPayableProductDefined: false
   });

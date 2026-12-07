@@ -513,6 +513,54 @@ function renderAgentsSection() {
           `;
         }).join('')}
       </div>` : ''}
+
+      <div class="ya-card" style="margin-top:var(--space-md); display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong>Cab Agency Drivers Verification Queue</strong>
+          <span class="ya-role-pill">${(a.cabDrivers || []).length} driver(s)</span>
+        </div>
+        ${(a.cabDrivers || []).length === 0 ? `<p class="section-subtitle" style="margin:0; font-size:0.84rem;">No cab drivers submitted yet.</p>` : `
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${(a.cabDrivers || []).map(d => `
+              <div style="border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <strong>${esc(d.driver_name)}</strong> (${esc(d.phone)}) · Agency: ${esc(d.agent_name)}
+                  <div style="font-size:0.8rem; color:var(--color-text-muted);">DL: <code>${esc(d.dl_number)}</code> · RC: <code>${esc(d.vehicle_rc)}</code> · Permit: <code>${esc(d.commercial_permit)}</code> · Ins: <code>${esc(d.insurance_number)}</code></div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <span class="ya-role-pill">${esc(String(d.status || 'pending').toUpperCase())}</span>
+                  ${d.status !== 'approved' ? `<button type="button" class="btn btn-primary ya-btn-sm" data-drv-verify="${esc(d.id)}" data-drv-action="approve">Approve</button>` : ''}
+                  ${d.status !== 'rejected' ? `<button type="button" class="btn btn-secondary ya-btn-sm" data-drv-verify="${esc(d.id)}" data-drv-action="reject">Reject</button>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <div class="ya-card" style="margin-top:var(--space-md); display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong>Direct Vertical Onboarding (Hotels &amp; Bus Operators)</strong>
+          <span class="ya-role-pill">${(a.verticalApps || []).length} application(s)</span>
+        </div>
+        ${(a.verticalApps || []).length === 0 ? `<p class="section-subtitle" style="margin:0; font-size:0.84rem;">No hotel or bus operator vertical applications yet.</p>` : `
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${(a.verticalApps || []).map(v => `
+              <div style="border:1px solid var(--color-border-subtle); border-radius:var(--radius-md); padding:10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <div>
+                  <strong>${esc(v.business_name)}</strong> · ${esc(v.vertical === 'hotel' ? 'Hotel' : 'Bus Operator')} · ${esc(v.city)}
+                  <div style="font-size:0.8rem; color:var(--color-text-muted);">UPI: <code>${esc(v.payout_upi_id)}</code> · ${v.vertical === 'hotel' ? `Trade: ${esc(v.trade_license)} · Fire NOC: ${esc(v.fire_noc)} · GSTIN: ${esc(v.gstin)} · Owner ID: ${esc(v.owner_id_ref)}` : `Permit: ${esc(v.carriage_permit)} · RC: ${esc(v.vehicle_rc)} · Ins: ${esc(v.insurance_no)} · Driver DL: ${esc(v.driver_dl)}`}</div>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                  <span class="ya-role-pill">${esc(String(v.status || 'pending').toUpperCase())}</span>
+                  ${v.status !== 'approved' ? `<button type="button" class="btn btn-primary ya-btn-sm" data-vert-verify="${esc(v.id)}" data-vert-action="approve">Approve</button>` : ''}
+                  ${v.status !== 'rejected' ? `<button type="button" class="btn btn-secondary ya-btn-sm" data-vert-verify="${esc(v.id)}" data-vert-action="reject">Reject</button>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
   `;
 }
 
@@ -777,8 +825,14 @@ async function loadAgentsQueue() {
   renderMain();
   try {
     const qs = new URLSearchParams({ status: a.status, search: a.search });
-    const data = await adminFetch(`/api/admin/agents/applications?${qs.toString()}`);
+    const [data, drvData, vertData] = await Promise.all([
+      adminFetch(`/api/admin/agents/applications?${qs.toString()}`),
+      adminFetch('/api/admin/cab-drivers').catch(() => ({ drivers: [] })),
+      adminFetch('/api/admin/vertical-onboarding').catch(() => ({ applications: [] })),
+    ]);
     a.items = data.applications || [];
+    a.cabDrivers = drvData.drivers || [];
+    a.verticalApps = vertData.applications || [];
   } catch (err) {
     a.error = err?.message || 'Unable to load agent verification queue.';
   } finally {
@@ -846,6 +900,44 @@ function openAgentDecisionModal({ appId, name, decision }) {
 function bindAgentsEvents(container) {
   container.querySelector('#ya-agents-refresh')?.addEventListener('click', loadAgentsQueue);
   container.querySelector('#ya-agents-retry')?.addEventListener('click', loadAgentsQueue);
+  container.querySelectorAll('[data-drv-verify]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-drv-verify');
+      const action = btn.getAttribute('data-drv-action');
+      btn.disabled = true;
+      try {
+        await adminFetch(`/api/admin/cab-drivers/${encodeURIComponent(id)}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        });
+        adminState.banner = { type: 'ok', text: `Driver ${action}d.` };
+        await loadAgentsQueue();
+      } catch (err) {
+        adminState.banner = { type: 'err', text: err?.message || 'Driver verification failed.' };
+        btn.disabled = false;
+        renderMain();
+      }
+    });
+  });
+  container.querySelectorAll('[data-vert-verify]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-vert-verify');
+      const action = btn.getAttribute('data-vert-action');
+      btn.disabled = true;
+      try {
+        await adminFetch(`/api/admin/vertical-onboarding/${encodeURIComponent(id)}/verify`, {
+          method: 'POST',
+          body: JSON.stringify({ action }),
+        });
+        adminState.banner = { type: 'ok', text: `Vertical application ${action}d.` };
+        await loadAgentsQueue();
+      } catch (err) {
+        adminState.banner = { type: 'err', text: err?.message || 'Vertical verification failed.' };
+        btn.disabled = false;
+        renderMain();
+      }
+    });
+  });
   container.querySelector('#ya-agents-filter-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     adminState.agents.search = container.querySelector('#ya-agents-search')?.value.trim() || '';

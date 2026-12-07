@@ -19,7 +19,7 @@ async function requireAnyUserAuth(request, env) {
   } catch {}
   return roleAuth;
 }
-import { PARTNER_PLANS, computePlanPriceINR, resolveAgentEffectivePlan } from './plan-config.mjs';
+import { PARTNER_PLANS, FREE_TRIAL_DEALS_LIMIT, computePlanPriceINR, resolveAgentEffectivePlan, resolveAgentTrialAndPlan } from './plan-config.mjs';
 import { recalculateAgentProfileRating } from './reviews.mjs';
 
 export async function fetchGooglePlaceRatingServerOnly(env, placeId) {
@@ -143,6 +143,12 @@ function mapProfileRow(row, user) {
     verified: Boolean(row.verified),
     rating: Number(row.rating) || 5.0,
     reviewCount: Number(row.review_count) || 0,
+    upiId: row.upi_id || '',
+    phone: row.phone || '',
+    aadhaarMasked: row.aadhaar_masked || '',
+    drivingLicenseNo: row.driving_license_no || '',
+    agencyLicenseNo: row.agency_license_no || '',
+    onboardingPreviewSeen: Boolean(row.onboarding_preview_seen),
     updatedAt: row.updated_at,
     exists: true,
   };
@@ -177,6 +183,7 @@ async function handleAgentRequestInner(request, env) {
     const profileRow = await env.DB.prepare(
       `SELECT id, user_id, business_name, category, cities_json, languages_json, services_json,
               starting_price_inr, experience_years, photo_url, bio, google_place_id,
+              phone, upi_id, aadhaar_masked, driving_license_no, agency_license_no, onboarding_preview_seen,
               available, verified, rating, review_count, updated_at
        FROM agent_profiles WHERE user_id = ?`
     )
@@ -194,7 +201,8 @@ async function handleAgentRequestInner(request, env) {
       .catch(() => null);
 
     const profile = mapProfileRow(profileRow, auth.user);
-    const planInfo = await resolveAgentEffectivePlan(env.DB, agentId);
+    const trialPlan = await resolveAgentTrialAndPlan(env.DB, agentId);
+    const planInfo = trialPlan;
     const monthlyQuotesUsed = await getAgentMonthlyQuoteCount(env.DB, agentId);
 
     const allOpenReqs = await env.DB.prepare(
@@ -220,9 +228,22 @@ async function handleAgentRequestInner(request, env) {
         monthlyQuoteLimit: Number.isFinite(planInfo.entitlements.monthlyQuoteLimit)
           ? planInfo.entitlements.monthlyQuoteLimit
           : null,
+        freeDealsLimit: trialPlan.freeDealsLimit,
+        freeDealsUsed: trialPlan.freeDealsUsed,
+        freeDealsRemaining: trialPlan.freeDealsRemaining,
+        hasPaidPlan: trialPlan.hasPaidPlan,
+        trialExhausted: trialPlan.trialExhausted,
       },
       profile,
     });
+  }
+
+  // POST /api/agent/preview-seen
+  if (path === '/api/agent/preview-seen' && method === 'POST') {
+    await env.DB.prepare(
+      `UPDATE agent_profiles SET onboarding_preview_seen = 1, updated_at = ? WHERE user_id = ?`
+    ).bind(new Date().toISOString(), agentId).run().catch(() => {});
+    return json({ ok: true });
   }
 
   // GET /api/agent/profile
@@ -230,6 +251,7 @@ async function handleAgentRequestInner(request, env) {
     const profileRow = await env.DB.prepare(
       `SELECT id, user_id, business_name, category, cities_json, languages_json, services_json,
               starting_price_inr, experience_years, photo_url, bio, google_place_id,
+              phone, upi_id, aadhaar_masked, driving_license_no, agency_license_no, onboarding_preview_seen,
               available, verified, rating, review_count, updated_at
        FROM agent_profiles WHERE user_id = ?`
     )
@@ -247,7 +269,12 @@ async function handleAgentRequestInner(request, env) {
     const bio = String(body.bio || '').trim().slice(0, 1200);
     const photoUrl = String(body.photoUrl || '').trim().slice(0, 500);
     const googlePlaceId = String(body.googlePlaceId || '').trim().slice(0, 120);
+    const upiId = String(body.upiId || '').trim().slice(0, 120);
+    const phone = String(body.phone || '').trim().slice(0, 32);
     const experienceYears = Math.min(60, Math.max(0, Number.parseInt(body.experienceYears ?? '1', 10) || 0));
+    if (upiId && !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(upiId)) {
+      return json({ ok: false, code: 'INVALID_UPI', message: 'Enter a valid UPI ID (e.g. yourname@okaxis).' }, 400);
+    }
     const available = body.available === false ? 0 : 1;
 
     const cities = Array.isArray(body.cities)
@@ -295,6 +322,7 @@ async function handleAgentRequestInner(request, env) {
         `UPDATE agent_profiles
          SET business_name = ?, category = ?, cities_json = ?, languages_json = ?, services_json = ?,
              starting_price_inr = ?, experience_years = ?, photo_url = ?, bio = ?, google_place_id = ?,
+             upi_id = COALESCE(NULLIF(?, ''), upi_id), phone = COALESCE(NULLIF(?, ''), phone),
              available = ?, updated_at = ?
          WHERE user_id = ?`
       )
@@ -309,6 +337,8 @@ async function handleAgentRequestInner(request, env) {
           photoUrl,
           bio,
           googlePlaceId,
+          upiId,
+          phone,
           available,
           nowIso,
           agentId
@@ -465,8 +495,18 @@ async function handleAgentRequestInner(request, env) {
       return json({ ok: false, code: 'REQUEST_CLOSED', message: `Cannot quote on a ${reqRow.status} request.` }, 400);
     }
 
+    // Enforce 3-free-deal trial gate before monthly quote limit
+    const trialPlan = await resolveAgentTrialAndPlan(env.DB, agentId);
+    if (trialPlan.trialExhausted) {
+      return json({
+        ok: false,
+        code: 'SUBSCRIPTION_REQUIRED',
+        message: `You have completed all ${FREE_TRIAL_DEALS_LIMIT} free trial deals. Upgrade to Starter (₹499/mo) or Pro (₹1,499/mo) in Subscription to continue sending quotes.`,
+      }, 402);
+    }
+
     // Enforce monthly quote limit on the server
-    const planInfo = await resolveAgentEffectivePlan(env.DB, agentId);
+    const planInfo = trialPlan;
     const monthKey = currentMonthKey();
     const used = await getAgentMonthlyQuoteCount(env.DB, agentId, monthKey);
     const limit = planInfo.entitlements.monthlyQuoteLimit;
@@ -557,6 +597,101 @@ async function handleAgentRequestInner(request, env) {
     return json({ ok: true, jobs: res?.results || [] });
   }
 
+  // GET /api/agent/upi-bookings (privacy-scoped: UTR, amount, and booking details only — never traveler payment mode/card/UPI)
+  if (path === '/api/agent/upi-bookings' && method === 'GET') {
+    const res = await env.DB.prepare(
+      `SELECT b.id, b.quote_id, b.request_id, b.amount_inr, b.upi_ref, b.status,
+              b.finalized_at, b.confirmed_at, b.refund_deadline_at, b.refund_reason, b.created_at,
+              r.city, r.category, r.travel_date, r.days, r.travelers
+       FROM quote_upi_bookings b
+       LEFT JOIN expert_requests r ON r.id = b.request_id
+       WHERE b.agent_user_id = ?
+       ORDER BY CASE WHEN b.status = 'pending_verification' THEN 0 ELSE 1 END, b.created_at DESC
+       LIMIT 50`
+    ).bind(agentId).all().catch(() => ({ results: [] }));
+    return json({
+      ok: true,
+      bookings: (res?.results || []).map(b => ({
+        id: b.id,
+        quoteId: b.quote_id,
+        requestId: b.request_id,
+        amountInr: Number(b.amount_inr || 0),
+        upiRef: b.upi_ref || '',
+        status: b.status,
+        city: b.city || '',
+        category: b.category || '',
+        travelDate: b.travel_date || '',
+        days: Number(b.days || 1),
+        travelers: Number(b.travelers || 1),
+        finalizedAt: b.finalized_at,
+        confirmedAt: b.confirmed_at,
+        refundReason: b.refund_reason || '',
+        createdAt: b.created_at,
+      })),
+    });
+  }
+
+  const agentUpiVerifyMatch = path.match(/^\/api\/agent\/upi-bookings\/([^/]+)\/verify$/);
+  if (agentUpiVerifyMatch && method === 'POST') {
+    const bookingId = decodeURIComponent(agentUpiVerifyMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const action = body.action === 'reject' ? 'reject' : 'approve';
+    const booking = await env.DB.prepare(
+      `SELECT * FROM quote_upi_bookings WHERE id = ? AND agent_user_id = ?`
+    ).bind(bookingId, agentId).first();
+    if (!booking) return json({ ok: false, code: 'NOT_FOUND', message: 'Booking not found.' }, 404);
+    if (booking.status !== 'pending_verification') {
+      return json({ ok: false, code: 'INVALID_STATE', message: `Booking is already ${booking.status}.` }, 400);
+    }
+
+    const now = new Date();
+    const nowIso = now.toISOString();
+    if (action === 'approve') {
+      const refundDeadline = new Date(now.getTime() + 12 * 3600 * 1000).toISOString();
+      const reqRow = await env.DB.prepare(`SELECT * FROM expert_requests WHERE id = ?`).bind(booking.request_id).first();
+      const existingJob = await env.DB.prepare(`SELECT id FROM expert_jobs WHERE quote_id = ?`).bind(booking.quote_id).first();
+      const jobId = existingJob?.id || `job_${crypto.randomUUID().slice(0, 12)}`;
+
+      await env.DB.prepare(
+        `UPDATE quote_upi_bookings
+         SET status = 'confirmed', confirmed_at = ?, refund_deadline_at = ?, updated_at = ?
+         WHERE id = ?`
+      ).bind(nowIso, refundDeadline, nowIso, bookingId).run();
+
+      await env.DB.prepare(`UPDATE expert_quotes SET status = 'Accepted', updated_at = ? WHERE id = ?`).bind(nowIso, booking.quote_id).run();
+      await env.DB.prepare(`UPDATE expert_quotes SET status = 'Declined', updated_at = ? WHERE request_id = ? AND id != ?`).bind(nowIso, booking.request_id, booking.quote_id).run();
+      await env.DB.prepare(`UPDATE expert_requests SET status = 'Accepted', accepted_quote_id = ?, updated_at = ? WHERE id = ?`).bind(booking.quote_id, nowIso, booking.request_id).run();
+
+      if (!existingJob && reqRow) {
+        await env.DB.prepare(
+          `INSERT INTO expert_jobs (id, request_id, quote_id, user_id, agent_user_id, city, category, travel_date, total_inr, deposit_inr, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Active', ?, ?)`
+        ).bind(jobId, reqRow.id, booking.quote_id, booking.user_id, agentId, reqRow.city, reqRow.category, reqRow.travel_date, booking.amount_inr, booking.amount_inr, nowIso, nowIso).run();
+      }
+
+      await createInAppNotification(env.DB, {
+        userId: booking.user_id,
+        type: 'booking_confirmed',
+        title: 'Agent Booking Confirmed',
+        message: `${booking.expert_name} verified UTR ${booking.upi_ref} (₹${booking.amount_inr}). Your booking is confirmed!`,
+      });
+      await writeAuditLog(env, { actorId: agentId, action: 'agent.upi_booking.confirm', target: bookingId, details: { amountInr: booking.amount_inr, upiRef: booking.upi_ref } });
+      return json({ ok: true, status: 'confirmed', jobId });
+    }
+
+    await env.DB.prepare(
+      `UPDATE quote_upi_bookings SET status = 'rejected', updated_at = ? WHERE id = ?`
+    ).bind(nowIso, bookingId).run();
+    await createInAppNotification(env.DB, {
+      userId: booking.user_id,
+      type: 'booking_rejected',
+      title: 'UTR Verification Rejected',
+      message: `${booking.expert_name} could not verify UTR ${booking.upi_ref}. Please check your transaction or contact support.`,
+    });
+    await writeAuditLog(env, { actorId: agentId, action: 'agent.upi_booking.reject', target: bookingId, details: { amountInr: booking.amount_inr, upiRef: booking.upi_ref } });
+    return json({ ok: true, status: 'rejected' });
+  }
+
   const jobStatusMatch = path.match(/^\/api\/agent\/jobs\/([^/]+)\/status$/);
   if (jobStatusMatch && method === 'POST') {
     const jobId = decodeURIComponent(jobStatusMatch[1]);
@@ -603,7 +738,8 @@ async function handleAgentRequestInner(request, env) {
 
   // --- STEP 3: Agent Subscriptions & Mock Invoices ---
   if (path === '/api/agent/subscription' && method === 'GET') {
-    const planInfo = await resolveAgentEffectivePlan(env.DB, agentId);
+    const trialPlan = await resolveAgentTrialAndPlan(env.DB, agentId);
+    const planInfo = trialPlan;
     const quotesUsed = await getAgentMonthlyQuoteCount(env.DB, agentId);
     const profRow = await env.DB.prepare(`SELECT cities_json, photos_json FROM agent_profiles WHERE user_id = ?`).bind(agentId).first();
     const cities = safeJsonParse(profRow?.cities_json || '[]', []);
@@ -618,6 +754,14 @@ async function handleAgentRequestInner(request, env) {
        FROM mock_invoices WHERE subscriber_id = ?
        ORDER BY issued_at DESC LIMIT 30`
     ).bind(agentId).all().catch(() => ({ results: [] }));
+
+    const upiRes = await env.DB.prepare(
+      `SELECT id, plan_id, billing_cycle, amount_inr, upi_ref, status, review_note, created_at
+       FROM subscription_upi_orders WHERE agent_id = ?
+       ORDER BY created_at DESC LIMIT 20`
+    ).bind(agentId).all().catch(() => ({ results: [] }));
+
+    const adminUpiId = String(env.YATRASATHI_UPI_ID || '').trim().replace(/^['"]|['"]$/g, '');
 
     return json({
       ok: true,
@@ -639,6 +783,15 @@ async function handleAgentRequestInner(request, env) {
           maxCities: Number.isFinite(planInfo.entitlements.maxCities) ? planInfo.entitlements.maxCities : null,
         },
       },
+      trialStatus: {
+        freeDealsLimit: trialPlan.freeDealsLimit,
+        freeDealsUsed: trialPlan.freeDealsUsed,
+        freeDealsRemaining: trialPlan.freeDealsRemaining,
+        hasPaidPlan: trialPlan.hasPaidPlan,
+        trialExhausted: trialPlan.trialExhausted,
+      },
+      adminUpiId,
+      upiOrders: upiRes?.results || [],
       usage: {
         quotesUsed,
         quoteLimit: Number.isFinite(planInfo.entitlements.monthlyQuoteLimit) ? planInfo.entitlements.monthlyQuoteLimit : null,
@@ -650,6 +803,38 @@ async function handleAgentRequestInner(request, env) {
       canStartTrial: !hadTrialRow,
       invoices: invRes?.results || [],
     });
+  }
+
+  if (path === '/api/agent/subscription/upi-submit' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const planId = body.planId === 'pro' ? 'pro' : 'starter';
+    const billingCycle = body.billingCycle === 'annual' ? 'annual' : 'monthly';
+    const upiRef = String(body.utr || body.upiRef || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{10,24}$/.test(upiRef)) {
+      return json({ ok: false, code: 'INVALID_UTR', message: 'Enter a valid 10-24 character UPI UTR / Transaction Reference ID.' }, 400);
+    }
+    const amountINR = computePlanPriceINR(planId, billingCycle);
+    const nowIso = new Date().toISOString();
+    const orderId = `subupi_${crypto.randomUUID().slice(0, 12)}`;
+    try {
+      await env.DB.prepare(
+        `INSERT INTO subscription_upi_orders
+          (id, agent_id, plan_id, billing_cycle, amount_inr, upi_ref, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending_verification', ?, ?)`
+      ).bind(orderId, agentId, planId, billingCycle, amountINR, upiRef, nowIso, nowIso).run();
+    } catch (e) {
+      if (String(e?.message || '').includes('UNIQUE')) {
+        return json({ ok: false, code: 'DUPLICATE_UTR', message: 'This UTR / transaction reference has already been submitted.' }, 409);
+      }
+      throw e;
+    }
+    await writeAuditLog(env, {
+      actorId: agentId,
+      action: 'agent.subscription.upi_submit',
+      target: orderId,
+      details: { planId, billingCycle, amountINR, upiRef },
+    });
+    return json({ ok: true, orderId, status: 'pending_verification', amountINR, upiRef }, 201);
   }
 
   if (path === '/api/agent/subscription/trial' && method === 'POST') {
@@ -971,6 +1156,94 @@ async function handleAgentRequestInner(request, env) {
     return json({ ok: true, reportCount, autoHidden });
   }
 
+  // --- Phase B3: Cab Drivers & Vertical Partner Onboarding ---
+  if (path === '/api/agent/cab-drivers' && method === 'GET') {
+    const res = await env.DB.prepare(
+      `SELECT id, driver_name, phone, dl_number, vehicle_rc, commercial_permit, insurance_number, status, rejection_reason, created_at
+       FROM cab_drivers WHERE agent_id = ? ORDER BY created_at DESC`
+    ).bind(agentId).all();
+    return json({ ok: true, drivers: res?.results || [] });
+  }
+
+  if (path === '/api/agent/cab-drivers' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const driverName = String(body.driverName || '').trim().slice(0, 80);
+    const phone = String(body.phone || '').trim().slice(0, 20);
+    const dlNumber = String(body.dlNumber || '').trim().toUpperCase().slice(0, 32);
+    const vehicleRc = String(body.vehicleRc || '').trim().toUpperCase().slice(0, 32);
+    const commercialPermit = String(body.commercialPermit || '').trim().toUpperCase().slice(0, 40);
+    const insuranceNumber = String(body.insuranceNumber || '').trim().toUpperCase().slice(0, 40);
+
+    if (!driverName || !phone || dlNumber.length < 6 || vehicleRc.length < 6 || commercialPermit.length < 4 || insuranceNumber.length < 4) {
+      return json({
+        ok: false,
+        code: 'DRIVER_DOCS_REQUIRED',
+        message: 'Driver name, phone, Commercial DL, Vehicle RC, Commercial Permit, and Insurance number are all required.',
+      }, 400);
+    }
+    const id = `drv_${crypto.randomUUID().slice(0, 14)}`;
+    await env.DB.prepare(
+      `INSERT INTO cab_drivers (id, agent_id, driver_name, phone, dl_number, vehicle_rc, commercial_permit, insurance_number, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+    ).bind(id, agentId, driverName, phone, dlNumber, vehicleRc, commercialPermit, insuranceNumber).run();
+    return json({ ok: true, id, status: 'pending' }, 201);
+  }
+
+  if (path === '/api/agent/vertical-onboarding' && method === 'GET') {
+    const res = await env.DB.prepare(
+      `SELECT id, vertical, business_name, city, trade_license, fire_noc, fssai_no, gstin, owner_id_ref,
+              carriage_permit, vehicle_rc, insurance_no, driver_dl, payout_upi_id, status, rejection_reason, created_at
+       FROM partner_vertical_applications WHERE agent_id = ? ORDER BY created_at DESC`
+    ).bind(agentId).all();
+    return json({ ok: true, applications: res?.results || [] });
+  }
+
+  if (path === '/api/agent/vertical-onboarding' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const vertical = String(body.vertical || '').trim().toLowerCase();
+    const businessName = String(body.businessName || '').trim().slice(0, 100);
+    const city = String(body.city || '').trim().slice(0, 60);
+    const payoutUpiId = String(body.payoutUpiId || '').trim().slice(0, 80);
+
+    if (!['hotel', 'bus_operator'].includes(vertical)) {
+      return json({ ok: false, code: 'INVALID_VERTICAL', message: 'Vertical must be hotel or bus_operator.' }, 400);
+    }
+    if (!businessName || !city || !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(payoutUpiId)) {
+      return json({ ok: false, code: 'BASIC_FIELDS_REQUIRED', message: 'Business name, city, and valid Payout UPI ID are required.' }, 400);
+    }
+
+    const tradeLicense = String(body.tradeLicense || '').trim().slice(0, 50) || null;
+    const fireNoc = String(body.fireNoc || '').trim().slice(0, 50) || null;
+    const fssaiNo = String(body.fssaiNo || '').trim().slice(0, 50) || null;
+    const gstin = String(body.gstin || '').trim().toUpperCase().slice(0, 20) || null;
+    const ownerIdRef = String(body.ownerIdRef || '').trim().slice(0, 50) || null;
+    const carriagePermit = String(body.carriagePermit || '').trim().slice(0, 50) || null;
+    const vehicleRc = String(body.vehicleRc || '').trim().toUpperCase().slice(0, 32) || null;
+    const insuranceNo = String(body.insuranceNo || '').trim().toUpperCase().slice(0, 40) || null;
+    const driverDl = String(body.driverDl || '').trim().toUpperCase().slice(0, 32) || null;
+
+    if (vertical === 'hotel' && (!tradeLicense || !fireNoc || !gstin || !ownerIdRef)) {
+      return json({ ok: false, code: 'HOTEL_DOCS_REQUIRED', message: 'Hotels require Trade/Tourism License, Fire NOC, GSTIN, and Owner Aadhaar/PAN.' }, 400);
+    }
+    if (vertical === 'bus_operator' && (!carriagePermit || !vehicleRc || !insuranceNo || !driverDl)) {
+      return json({ ok: false, code: 'BUS_DOCS_REQUIRED', message: 'Bus operators require Carriage Permit, Vehicle RC, Insurance, and Driver DL.' }, 400);
+    }
+
+    const id = `vert_${crypto.randomUUID().slice(0, 14)}`;
+    await env.DB.prepare(
+      `INSERT INTO partner_vertical_applications
+       (id, agent_id, vertical, business_name, city, trade_license, fire_noc, fssai_no, gstin, owner_id_ref,
+        carriage_permit, vehicle_rc, insurance_no, driver_dl, payout_upi_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+    ).bind(
+      id, agentId, vertical, businessName, city,
+      tradeLicense, fireNoc, fssaiNo, gstin, ownerIdRef,
+      carriagePermit, vehicleRc, insuranceNo, driverDl, payoutUpiId
+    ).run();
+
+    return json({ ok: true, id, status: 'pending' }, 201);
+  }
+
   return json({ ok: false, code: 'NOT_FOUND', message: 'Agent endpoint not found.' }, 404);
 }
 
@@ -1144,6 +1417,143 @@ export async function handleUserExpertsRequest(request, env) {
     if (!reqRow) return json({ ok: false, code: 'FORBIDDEN', message: 'You do not own this request.' }, 403);
     await env.DB.prepare(`UPDATE expert_quotes SET status = 'Declined', updated_at = ? WHERE id = ?`).bind(new Date().toISOString(), quoteId).run();
     return json({ ok: true, message: 'Quote declined.' });
+  }
+
+  if (path === '/api/experts/bookings' && method === 'GET') {
+    const res = await env.DB.prepare(
+      `SELECT b.*, r.city, r.category, r.travel_date, r.days, r.travelers
+       FROM quote_upi_bookings b
+       LEFT JOIN expert_requests r ON r.id = b.request_id
+       WHERE b.user_id = ?
+       ORDER BY b.created_at DESC LIMIT 50`
+    ).bind(userId).all().catch(() => ({ results: [] }));
+    const nowMs = Date.now();
+    return json({
+      ok: true,
+      bookings: (res?.results || []).map(b => {
+        const upiUri = `upi://pay?pa=${encodeURIComponent(b.agent_upi_id)}&pn=${encodeURIComponent(b.expert_name)}&am=${encodeURIComponent(String(b.amount_inr))}&cu=INR&tr=${encodeURIComponent(b.id)}&tn=${encodeURIComponent(`YatraSathi ${b.city || 'Trip'} Booking`)}`;
+        const deadlineMs = Date.parse(b.refund_deadline_at || '') || 0;
+        const canCancelRefund = b.status === 'pending_payment' || (b.status === 'confirmed' && deadlineMs > nowMs);
+        return {
+          ...b,
+          upiUri,
+          qrUrl: `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(upiUri)}`,
+          canCancelRefund,
+        };
+      }),
+    });
+  }
+
+  const bookUpiMatch = path.match(/^\/api\/experts\/quotes\/([^/]+)\/book-upi$/);
+  if (bookUpiMatch && method === 'POST') {
+    const quoteId = decodeURIComponent(bookUpiMatch[1]);
+    const quote = await env.DB.prepare(`SELECT * FROM expert_quotes WHERE id = ?`).bind(quoteId).first();
+    if (!quote) return json({ ok: false, code: 'NOT_FOUND', message: 'Quote not found.' }, 404);
+
+    const reqRow = await env.DB.prepare(`SELECT * FROM expert_requests WHERE id = ? AND user_id = ?`).bind(quote.request_id, userId).first();
+    if (!reqRow) return json({ ok: false, code: 'FORBIDDEN', message: 'You do not own this request.' }, 403);
+    if (reqRow.status === 'Cancelled' || quote.status === 'Declined') {
+      return json({ ok: false, code: 'INVALID_STATE', message: 'This quote is no longer available.' }, 400);
+    }
+
+    const prof = await env.DB.prepare(`SELECT business_name, upi_id FROM agent_profiles WHERE user_id = ?`).bind(quote.agent_user_id).first();
+    const agentUpi = String(prof?.upi_id || '').trim();
+    if (!agentUpi) {
+      return json({ ok: false, code: 'AGENT_UPI_MISSING', message: 'This Local Agent has not configured their Payout UPI ID yet.' }, 400);
+    }
+
+    let booking = await env.DB.prepare(`SELECT * FROM quote_upi_bookings WHERE quote_id = ?`).bind(quoteId).first();
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expIso = new Date(now.getTime() + 30 * 60 * 1000).toISOString();
+    if (!booking) {
+      const bookingId = `bkupi_${crypto.randomUUID().slice(0, 12)}`;
+      const expertName = String(prof?.business_name || quote.expert_name || 'Local Agent').trim();
+      await env.DB.prepare(
+        `INSERT INTO quote_upi_bookings
+          (id, quote_id, request_id, user_id, agent_user_id, expert_name, agent_upi_id, amount_inr, status, finalized_at, expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?, ?, ?, ?)`
+      ).bind(bookingId, quoteId, reqRow.id, userId, quote.agent_user_id, expertName, agentUpi, Number(quote.amount_inr), nowIso, expIso, nowIso, nowIso).run();
+      booking = await env.DB.prepare(`SELECT * FROM quote_upi_bookings WHERE id = ?`).bind(bookingId).first();
+    } else if (booking.status === 'expired' || booking.status === 'rejected') {
+      await env.DB.prepare(
+        `UPDATE quote_upi_bookings SET status = 'pending_payment', upi_ref = NULL, expires_at = ?, updated_at = ? WHERE id = ?`
+      ).bind(expIso, nowIso, booking.id).run();
+      booking = await env.DB.prepare(`SELECT * FROM quote_upi_bookings WHERE id = ?`).bind(booking.id).first();
+    }
+
+    const upiUri = `upi://pay?pa=${encodeURIComponent(booking.agent_upi_id)}&pn=${encodeURIComponent(booking.expert_name)}&am=${encodeURIComponent(String(booking.amount_inr))}&cu=INR&tr=${encodeURIComponent(booking.id)}&tn=${encodeURIComponent(`YatraSathi ${reqRow.city} Booking`)}`;
+    return json({
+      ok: true,
+      booking,
+      upiUri,
+      qrUrl: `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(upiUri)}`,
+    });
+  }
+
+  const submitUtrMatch = path.match(/^\/api\/experts\/bookings\/([^/]+)\/submit-utr$/);
+  if (submitUtrMatch && method === 'POST') {
+    const bookingId = decodeURIComponent(submitUtrMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const upiRef = String(body.utr || body.upiRef || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{10,24}$/.test(upiRef)) {
+      return json({ ok: false, code: 'INVALID_UTR', message: 'Enter a valid 10-24 character UPI UTR / Transaction Reference ID.' }, 400);
+    }
+    const booking = await env.DB.prepare(`SELECT * FROM quote_upi_bookings WHERE id = ? AND user_id = ?`).bind(bookingId, userId).first();
+    if (!booking) return json({ ok: false, code: 'NOT_FOUND', message: 'Booking not found.' }, 404);
+    if (booking.status !== 'pending_payment') {
+      return json({ ok: false, code: 'INVALID_STATE', message: `Booking is already ${booking.status}.` }, 400);
+    }
+    if (Date.parse(booking.expires_at) <= Date.now()) {
+      await env.DB.prepare(`UPDATE quote_upi_bookings SET status = 'expired', updated_at = ? WHERE id = ?`).bind(new Date().toISOString(), bookingId).run();
+      return json({ ok: false, code: 'BOOKING_EXPIRED', message: 'Payment window expired (30 min). Please reopen checkout to refresh.' }, 400);
+    }
+    try {
+      await env.DB.prepare(
+        `UPDATE quote_upi_bookings SET upi_ref = ?, status = 'pending_verification', updated_at = ? WHERE id = ?`
+      ).bind(upiRef, new Date().toISOString(), bookingId).run();
+    } catch (e) {
+      if (String(e?.message || '').includes('UNIQUE')) {
+        return json({ ok: false, code: 'DUPLICATE_UTR', message: 'This UTR / transaction reference has already been used.' }, 409);
+      }
+      throw e;
+    }
+    await createInAppNotification(env.DB, {
+      userId: booking.agent_user_id,
+      type: 'upi_utr_submitted',
+      title: 'New Booking UTR Submitted',
+      message: `Traveler submitted UTR ${upiRef} for ₹${booking.amount_inr}. Verify in your Jobs tab to confirm.`,
+    });
+    return json({ ok: true, status: 'pending_verification', upiRef });
+  }
+
+  const cancelRefundMatch = path.match(/^\/api\/experts\/bookings\/([^/]+)\/cancel-refund$/);
+  if (cancelRefundMatch && method === 'POST') {
+    const bookingId = decodeURIComponent(cancelRefundMatch[1]);
+    const body = await request.json().catch(() => ({}));
+    const reason = String(body.reason || 'Traveler requested cancellation within 12-hour window').trim().slice(0, 300);
+    const booking = await env.DB.prepare(`SELECT * FROM quote_upi_bookings WHERE id = ? AND user_id = ?`).bind(bookingId, userId).first();
+    if (!booking) return json({ ok: false, code: 'NOT_FOUND', message: 'Booking not found.' }, 404);
+    const nowIso = new Date().toISOString();
+    if (booking.status === 'pending_payment' || booking.status === 'pending_verification') {
+      await env.DB.prepare(`UPDATE quote_upi_bookings SET status = 'cancelled', refund_reason = ?, updated_at = ? WHERE id = ?`).bind(reason, nowIso, bookingId).run();
+      return json({ ok: true, status: 'cancelled' });
+    }
+    if (booking.status === 'confirmed') {
+      const deadlineMs = Date.parse(booking.refund_deadline_at || '') || 0;
+      if (Date.now() > deadlineMs) {
+        return json({ ok: false, code: 'REFUND_WINDOW_CLOSED', message: 'The 12-hour cancellation & refund window has closed.' }, 400);
+      }
+      await env.DB.prepare(`UPDATE quote_upi_bookings SET status = 'refund_requested', refund_reason = ?, updated_at = ? WHERE id = ?`).bind(reason, nowIso, bookingId).run();
+      await createInAppNotification(env.DB, {
+        userId: booking.agent_user_id,
+        type: 'refund_requested',
+        title: '12-Hour Refund Requested',
+        message: `Traveler requested cancellation/refund for ₹${booking.amount_inr} (UTR ${booking.upi_ref || 'N/A'}).`,
+      });
+      return json({ ok: true, status: 'refund_requested' });
+    }
+    return json({ ok: false, code: 'INVALID_STATE', message: `Cannot cancel booking in ${booking.status} state.` }, 400);
   }
 
   return json({ ok: false, code: 'NOT_FOUND', message: 'Endpoint not found.' }, 404);

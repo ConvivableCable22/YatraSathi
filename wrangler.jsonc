@@ -66,11 +66,28 @@
         "limit": 10,
         "period": 60
       }
+    },
+    {
+      "name": "AUTH_IP_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 20,
+        "period": 60
+      }
+    },
+    {
+      "name": "AI_IP_LIMITER",
+      "namespace_id": "1003",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
     }
   ],
   "keep_vars": true,
   "vars": {
     "APP_BASE_URL": "https://yatrasathi.aceaj.workers.dev",
-    "CF_EMAIL_FROM": ""
+    "CF_EMAIL_FROM": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGkSE0Zx9G616hP4"
   }
 }

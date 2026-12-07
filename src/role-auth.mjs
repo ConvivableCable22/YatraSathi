@@ -52,6 +52,40 @@ export async function sha256Hex(value) {
   return bytesToHex(new Uint8Array(digest));
 }
 
+export async function checkPasswordNotPwned(password, deps = {}) {
+  const pw = String(password || '');
+  if (!pw) return { pwned: false, count: 0 };
+  const fetchImpl = deps.fetch || fetch;
+  try {
+    const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(pw));
+    const fullHex = bytesToHex(new Uint8Array(digest)).toUpperCase();
+    const prefix = fullHex.slice(0, 5);
+    const suffix = fullHex.slice(5);
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
+    try {
+      const resp = await fetchImpl(`https://api.pwnedpasswords.com/range/${prefix}`, {
+        headers: { 'Add-Padding': 'true' },
+        signal: controller ? controller.signal : undefined,
+      });
+      if (!resp.ok) return { pwned: false, count: 0, skipped: true };
+      const text = await resp.text();
+      for (const line of text.split(/\r?\n/)) {
+        const [hashSuffix, rawCount] = line.split(':');
+        if (hashSuffix && hashSuffix.trim().toUpperCase() === suffix) {
+          const count = parseInt(String(rawCount || '0').trim(), 10) || 0;
+          if (count > 0) return { pwned: true, count };
+        }
+      }
+      return { pwned: false, count: 0 };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    return { pwned: false, count: 0, skipped: true };
+  }
+}
+
 export async function hashPasswordPBKDF2(password, saltHex) {
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
@@ -300,11 +334,38 @@ export async function handleRoleAuthRequest(request, env) {
     if (requestedRole !== 'user' && requestedRole !== 'agent') {
       return jsonResponse({ ok: false, code: 'INVALID_ROLE', message: 'Role must be user or agent.' }, 400);
     }
+    let sanitizedAgentDetails = null;
     if (requestedRole === 'agent') {
       const settingRow = await env.DB.prepare(`SELECT value_json FROM platform_settings WHERE key = 'agent_signups_enabled'`).first().catch(() => null);
       if (settingRow && settingRow.value_json === 'false') {
         return jsonResponse({ ok: false, code: 'AGENT_SIGNUPS_DISABLED', message: 'New agent signups are currently paused by the administrator.' }, 403);
       }
+      const ad = (body.agentDetails && typeof body.agentDetails === 'object') ? body.agentDetails : {};
+      const phone = String(ad.phone || '').trim();
+      const city = String(ad.city || '').trim();
+      const category = String(ad.category || 'Guided Tours').trim();
+      const aadhaarDigits = String(ad.aadhaarNumber || ad.aadhaar || '').replace(/\D/g, '');
+      const drivingLicenseNo = String(ad.drivingLicenseNo || '').trim();
+      const agencyLicenseNo = String(ad.agencyLicenseNo || ad.licenceNo || '').trim();
+      const upiId = String(ad.upiId || '').trim();
+      if (!phone || !city || !/^\d{12}$/.test(aadhaarDigits) || drivingLicenseNo.length < 5 || agencyLicenseNo.length < 4 || !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(upiId)) {
+        return jsonResponse({
+          ok: false,
+          code: 'AGENT_DOCS_REQUIRED',
+          message: 'Compulsory Agent fields required: Phone, City, 12-digit Aadhaar, Driving License, Agency License, and Payout UPI ID.'
+        }, 400);
+      }
+      sanitizedAgentDetails = {
+        phone,
+        city,
+        category,
+        aadhaarMasked: `XXXX-XXXX-${aadhaarDigits.slice(-4)}`,
+        drivingLicenseNo,
+        agencyLicenseNo,
+        licenceNo: agencyLicenseNo,
+        upiId,
+        idType: 'Aadhaar + DL + Agency License'
+      };
     }
     if (!validateEmail(email) || !name) {
       return jsonResponse({ ok: false, code: 'INVALID_INPUT', message: 'Valid name and email are required.' }, 400);
@@ -312,6 +373,14 @@ export async function handleRoleAuthRequest(request, env) {
     const pwErr = validatePasswordStrength(password);
     if (pwErr) {
       return jsonResponse({ ok: false, code: 'WEAK_PASSWORD', message: pwErr }, 400);
+    }
+    const pwnedCheck = await checkPasswordNotPwned(password);
+    if (pwnedCheck.pwned) {
+      return jsonResponse({
+        ok: false,
+        code: 'PWNED_PASSWORD',
+        message: 'This password has appeared in a known data breach. Please choose a stronger, unique password.'
+      }, 400);
     }
 
     const existing = await env.DB.prepare(`SELECT id FROM users WHERE email = ?`).bind(email).first();
@@ -337,7 +406,7 @@ export async function handleRoleAuthRequest(request, env) {
         `INSERT INTO agent_applications (id, user_id, status, details_json, created_at, updated_at)
          VALUES (?, ?, 'pending', ?, ?, ?)`
       )
-        .bind(crypto.randomUUID(), userId, JSON.stringify(body.agentDetails || {}), nowIso, nowIso)
+        .bind(crypto.randomUUID(), userId, JSON.stringify(sanitizedAgentDetails || {}), nowIso, nowIso)
         .run();
     }
 
@@ -446,6 +515,9 @@ export async function handleRoleAuthRequest(request, env) {
     const auth = await requireAuth(request, env);
     if (!auth.ok) return auth.response;
     await env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(auth.user.id).run();
+    if (auth.user.email) {
+      await env.DB.prepare(`DELETE FROM session WHERE userId IN (SELECT id FROM user WHERE lower(email) = lower(?))`).bind(auth.user.email).run().catch(() => {});
+    }
     await writeAuditLog(env, { actorId: auth.user.id, action: 'auth.logout_all', target: auth.user.id });
     return jsonResponse({ ok: true }, 200, { 'Set-Cookie': buildSessionCookie(request, '', 0) });
   }
@@ -472,6 +544,14 @@ export async function handleRoleAuthRequest(request, env) {
     }
     const pwErr = validatePasswordStrength(newPassword);
     if (pwErr) return jsonResponse({ ok: false, code: 'WEAK_PASSWORD', message: pwErr }, 400);
+    const pwnedCheck = await checkPasswordNotPwned(newPassword);
+    if (pwnedCheck.pwned) {
+      return jsonResponse({
+        ok: false,
+        code: 'PWNED_PASSWORD',
+        message: 'This password has appeared in a known data breach. Please choose a stronger, unique password.'
+      }, 400);
+    }
 
     const newSalt = generateSaltHex(16);
     const newHash = await hashPasswordPBKDF2(newPassword, newSalt);
