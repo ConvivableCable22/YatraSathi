@@ -566,14 +566,33 @@ async function handleWorkerFetch(request, env, ctx) {
           headers: { 'Content-Type': 'application/json; charset=utf-8' }
         }), corsOrigin);
       }
-      if (check.user.status !== 'rejected') {
-        return withCors(new Response(JSON.stringify({ ok: false, code: 'INVALID_STATE', message: 'Only rejected agent applications can reapply.' }), {
+      if (check.user.status !== 'rejected' && check.user.status !== 'pending') {
+        return withCors(new Response(JSON.stringify({ ok: false, code: 'INVALID_STATE', message: 'Only pending or rejected agent applications can submit KYC updates.' }), {
           status: 400,
           headers: { 'Content-Type': 'application/json; charset=utf-8' }
         }), corsOrigin);
       }
       const body = await request.json().catch(() => ({}));
-      const details = body.agentDetails && typeof body.agentDetails === 'object' ? body.agentDetails : {};
+      const raw = body.agentDetails && typeof body.agentDetails === 'object' ? body.agentDetails : {};
+      const phone = String(raw.phone || '').trim().slice(0, 20);
+      const city = String(raw.city || '').trim().slice(0, 60);
+      const category = String(raw.category || 'Guided Tours').trim().slice(0, 60);
+      const aadhaarNumber = String(raw.aadhaarNumber || '').replace(/\s+/g, '');
+      const drivingLicenseNo = String(raw.drivingLicenseNo || '').trim().slice(0, 40);
+      const agencyLicenseNo = String(raw.agencyLicenseNo || '').trim().slice(0, 50);
+      const upiId = String(raw.upiId || '').trim().slice(0, 80);
+
+      if (!phone || !city || !/^\d{12}$/.test(aadhaarNumber) || drivingLicenseNo.length < 5 || agencyLicenseNo.length < 4 || !/^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(upiId)) {
+        return withCors(new Response(JSON.stringify({
+          ok: false,
+          code: 'AGENT_KYC_REQUIRED',
+          message: 'Phone, City, 12-digit Aadhaar, Driving License, Agency License, and Payout UPI ID are all required.',
+        }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        }), corsOrigin);
+      }
+      const details = { phone, city, category, aadhaarNumber, drivingLicenseNo, agencyLicenseNo, upiId, needsKycCompletion: false };
       const nowIso = new Date().toISOString();
       await env.DB.prepare(
         `UPDATE agent_applications

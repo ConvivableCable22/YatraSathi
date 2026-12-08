@@ -164,6 +164,7 @@ export async function handleAgentRequest(request, env) {
 }
 
 async function handleAgentRequestInner(request, env) {
+  return json({ ok: false, code: 'AGENT_PORTAL_LOCKED', message: 'The Agent Portal is currently locked.' }, 403);
   const url = new URL(request.url);
   const path = url.pathname;
   const method = request.method.toUpperCase();

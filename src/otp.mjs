@@ -313,77 +313,15 @@ export async function interceptGoogleOAuthCallback(request, env, authHandlerResp
 
   if (googleIntent === 'agent') {
     await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
-
-    if (roleRow) {
-      if (roleRow.role !== 'agent') {
-        const h = new Headers({ Location: '/index.html?error=google_not_agent', 'Cache-Control': 'no-store' });
-        h.append('Set-Cookie', clearIntentCookie);
-        return new Response(null, { status: 302, headers: h });
-      }
-      if (roleRow.status === 'suspended') {
-        const h = new Headers({ Location: '/index.html?error=account_suspended', 'Cache-Control': 'no-store' });
-        h.append('Set-Cookie', clearIntentCookie);
-        return new Response(null, { status: 302, headers: h });
-      }
-      if (roleRow.status === 'rejected') {
-        const h = new Headers({ Location: '/index.html?error=agent_rejected', 'Cache-Control': 'no-store' });
-        h.append('Set-Cookie', clearIntentCookie);
-        return new Response(null, { status: 302, headers: h });
-      }
-      if (roleRow.status !== 'active') {
-        const h = new Headers({ Location: '/index.html?error=agent_pending', 'Cache-Control': 'no-store' });
-        h.append('Set-Cookie', clearIntentCookie);
-        return new Response(null, { status: 302, headers: h });
-      }
-
-      const ysCookie = await createSessionForUser(request, env, roleRow.id);
-      await writeAuditLog(env, { actorId: roleRow.id, action: 'auth.google_agent_login', target: roleRow.id, details: { email: emailLower } });
-      const h = new Headers({ Location: '/agent.html', 'Cache-Control': 'no-store' });
-      h.append('Set-Cookie', clearIntentCookie);
-      h.append('Set-Cookie', ysCookie);
-      return new Response(null, { status: 302, headers: h });
-    }
-
-    // New agent signup via Google: respect agent_signups_enabled and create pending application
-    const settingRow = await env.DB.prepare(`SELECT value_json FROM platform_settings WHERE key = 'agent_signups_enabled'`).first().catch(() => null);
-    if (settingRow && settingRow.value_json === 'false') {
-      const h = new Headers({ Location: '/index.html?error=agent_signups_disabled', 'Cache-Control': 'no-store' });
-      h.append('Set-Cookie', clearIntentCookie);
-      return new Response(null, { status: 302, headers: h });
-    }
-
-    const newAgentId = crypto.randomUUID();
-    const salt = generateSaltHex(16);
-    const dummyHash = await hashPasswordPBKDF2(crypto.randomUUID() + generateSaltHex(16), salt);
-    const nowIso = new Date().toISOString();
-    const displayName = String(sessionRow.name || emailLower.split('@')[0]).trim();
-
-    await env.DB.prepare(
-      `INSERT INTO users (id, email, name, password_hash, salt, role, status, email_verified, force_password_change, created_at)
-       VALUES (?, ?, ?, ?, ?, 'agent', 'pending', 1, 0, ?)`
-    ).bind(newAgentId, emailLower, displayName, dummyHash, salt, nowIso).run();
-
-    await env.DB.prepare(
-      `INSERT INTO agent_applications (id, user_id, status, details_json, created_at, updated_at)
-       VALUES (?, ?, 'pending', ?, ?, ?)`
-    ).bind(
-      crypto.randomUUID(),
-      newAgentId,
-      JSON.stringify({ source: 'google_oauth', city: 'Jaipur', category: 'Guided Tours' }),
-      nowIso,
-      nowIso
-    ).run();
-
-    await writeAuditLog(env, { actorId: newAgentId, action: 'auth.google_agent_signup', target: newAgentId, details: { email: emailLower } });
-    const h = new Headers({ Location: '/index.html?error=agent_pending', 'Cache-Control': 'no-store' });
+    const h = new Headers({ Location: '/index.html?error=agent_locked', 'Cache-Control': 'no-store' });
     h.append('Set-Cookie', clearIntentCookie);
     return new Response(null, { status: 302, headers: h });
   }
 
-  // Default User Google login: block if email belongs to an agent
+  // Block Google sign-in for agent accounts while Agent Portal is locked
   if (roleRow && roleRow.role === 'agent') {
     await env.DB.prepare(`DELETE FROM session WHERE token = ?`).bind(sessionToken).run();
-    const h = new Headers({ Location: '/index.html?error=role_requires_password_login', 'Cache-Control': 'no-store' });
+    const h = new Headers({ Location: '/index.html?error=agent_locked', 'Cache-Control': 'no-store' });
     h.append('Set-Cookie', clearIntentCookie);
     return new Response(null, { status: 302, headers: h });
   }

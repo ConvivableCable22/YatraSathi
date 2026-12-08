@@ -163,6 +163,10 @@
   }
 
   function setSelectedRole(role) {
+    if (role === 'agent') {
+      showToast('Agent sign-in and portal are currently locked.');
+      return;
+    }
     selectedAuthRole = role || 'user';
     roleButtons.forEach((btn) => {
       const active = btn.getAttribute('data-auth-role') === selectedAuthRole;
@@ -722,6 +726,8 @@
         errMsg = 'Your Google account email must be verified before signing in to YatraSathi.';
       } else if (authErrorFromUrl === 'role_requires_password_login') {
         errMsg = 'This email is registered as an Agent or Admin. Please select your role above and sign in with your email and password.';
+      } else if (authErrorFromUrl === 'agent_locked') {
+        errMsg = 'Agent sign-in and the Partner Portal are currently locked.';
       } else if (authErrorFromUrl === 'agent_pending') {
         errMsg = 'Verification pending — your Local Agent application is awaiting admin approval.';
       } else if (authErrorFromUrl === 'agent_rejected') {
@@ -1005,7 +1011,7 @@
             method: 'POST',
             body: JSON.stringify({
               provider: 'google',
-              callbackURL: '/app.html',
+              callbackURL: chosenRole === 'agent' ? '/agent.html' : (chosenRole === 'admin' ? '/admin.html' : '/app.html'),
               errorCallbackURL: '/index.html'
             })
           }, 10000);

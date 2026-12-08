@@ -580,28 +580,31 @@ async function handleAdminRequestInner(request, env) {
     if (existingProf) {
       await env.DB.prepare(
         `UPDATE agent_profiles
-         SET business_name = ?, category = ?, cities_json = ?, languages_json = ?,
-             starting_price_inr = ?, bio = ?, phone = ?, upi_id = ?, aadhaar_masked = ?,
-             driving_license_no = ?, agency_license_no = ?, available = 1, verified = 1, updated_at = ?
+         SET name = ?, business_name = ?, city = ?, category = ?, cities_json = ?, languages_json = ?,
+             starting_price_inr = ?, bio = ?, licence_no = ?, phone = ?, upi_id = ?, aadhaar_masked = ?,
+             driving_license_no = ?, agency_license_no = ?, available = 1, active = 1, verified = 1, updated_at = ?
          WHERE user_id = ?`
       )
-        .bind(app.name, category, citiesJson, languagesJson, startingPriceINR, bio, phone, upiId, aadhaarMasked, drivingLicenseNo, agencyLicenseNo, nowIso, app.user_id)
+        .bind(app.name, app.name, city, category, citiesJson, languagesJson, startingPriceINR, bio, agencyLicenseNo, phone, upiId, aadhaarMasked, drivingLicenseNo, agencyLicenseNo, nowIso, app.user_id)
         .run();
     } else {
       await env.DB.prepare(
         `INSERT INTO agent_profiles
-          (id, user_id, business_name, category, cities_json, languages_json, services_json, starting_price_inr, experience_years, photo_url, bio, google_place_id, phone, upi_id, aadhaar_masked, driving_license_no, agency_license_no, available, verified, rating, review_count, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 1, '', ?, '', ?, ?, ?, ?, ?, 1, 1, 5.0, 0, ?, ?)`
+          (id, user_id, name, business_name, city, category, cities_json, languages_json, services_json, starting_price_inr, experience_years, photo_url, bio, google_place_id, licence_no, phone, upi_id, aadhaar_masked, driving_license_no, agency_license_no, available, active, verified, rating, review_count, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 1, '', ?, '', ?, ?, ?, ?, ?, ?, 1, 1, 1, 5.0, 0, ?, ?)`
       )
         .bind(
           `exp-${app.user_id.slice(0, 8)}`,
           app.user_id,
           app.name,
+          app.name,
+          city,
           category,
           citiesJson,
           languagesJson,
           startingPriceINR,
           bio,
+          agencyLicenseNo,
           phone,
           upiId,
           aadhaarMasked,

@@ -63,61 +63,76 @@ function showGuardScreen({ badge = 'Partner Portal', title, message, showSignIn 
   if (showReapply && reapplyWrap) {
     reapplyWrap.hidden = false;
     reapplyWrap.innerHTML = `
-      <form id="yg-reapply-form" style="display:flex; flex-direction:column; gap:10px; padding-top:8px; border-top:1px solid var(--color-border-subtle);">
-        <label class="yg-field">City
-          <select class="yg-select" id="yg-reapply-city">
-            ${EXPERTS_CONFIG.cities.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
-          </select>
-        </label>
-        <label class="yg-field">Category
-          <select class="yg-select" id="yg-reapply-cat">
-            ${EXPERTS_CONFIG.categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
-          </select>
-        </label>
-        <label class="yg-field">ID / Licence Number
-          <input type="text" class="yg-input" id="yg-reapply-licence" placeholder="e.g. RTDC-GUIDE-4821" required>
-        </label>
-        <div id="yg-reapply-otp-host" style="margin:6px 0;"></div>
-        <input type="hidden" id="yg-reapply-otp-token" value="">
+      <form id="yg-reapply-form" style="display:flex; flex-direction:column; gap:10px; padding-top:10px; border-top:1px solid var(--color-border-subtle); text-align:left;">
+        <div style="font-size:0.86rem; font-weight:700; color:var(--color-brand-teal);">Complete / Update Compulsory Agent KYC &amp; Payout UPI</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px;">
+          <label class="yg-field">Phone Number *
+            <input type="tel" class="yg-input" id="yg-reapply-phone" placeholder="+91 98XXXXXXXX" required>
+          </label>
+          <label class="yg-field">City *
+            <select class="yg-select" id="yg-reapply-city">
+              ${EXPERTS_CONFIG.cities.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="yg-field">Category *
+            <select class="yg-select" id="yg-reapply-cat">
+              ${EXPERTS_CONFIG.categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="yg-field">12-Digit Aadhaar *
+            <input type="text" class="yg-input" id="yg-reapply-aadhaar" maxlength="12" inputmode="numeric" placeholder="12-digit Aadhaar" required>
+          </label>
+          <label class="yg-field">Driving License *
+            <input type="text" class="yg-input" id="yg-reapply-dl" placeholder="e.g. RJ14 20200012345" required>
+          </label>
+          <label class="yg-field">Agency / Tourism License *
+            <input type="text" class="yg-input" id="yg-reapply-agency" placeholder="e.g. RTDC-GUIDE-4821" required>
+          </label>
+          <label class="yg-field" style="grid-column:1 / -1;">Agent Payout UPI ID *
+            <input type="text" class="yg-input" id="yg-reapply-upi" placeholder="e.g. agent@okicici (100% of traveler bookings go here)" required>
+          </label>
+        </div>
         <div id="yg-reapply-err" style="color:#b91c1c; font-size:0.82rem;" hidden></div>
-        <button type="submit" class="btn btn-primary" id="yg-reapply-submit" disabled>Verify Contact to Resubmit</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary" id="yg-reapply-submit">Submit KYC for Admin Approval</button>
+          <button type="button" class="btn btn-secondary" id="yg-reapply-preview">Preview How YatraSathi Works</button>
+        </div>
       </form>
     `;
-    const reapplyOtpHost = reapplyWrap.querySelector('#yg-reapply-otp-host');
-    const reapplyOtpTokenEl = reapplyWrap.querySelector('#yg-reapply-otp-token');
-    const reapplySubmitBtn = reapplyWrap.querySelector('#yg-reapply-submit');
-    if (reapplyOtpHost && window.YatraOtpVerify) {
-      window.YatraOtpVerify.create(reapplyOtpHost, {
-        purpose: 'agent_contact',
-        title: 'Verify agent contact',
-        contact: agentState.user?.email || '',
-        onSuccess: ({ agentContactToken }) => {
-          if (reapplyOtpTokenEl) reapplyOtpTokenEl.value = agentContactToken || 'verified';
-          if (reapplySubmitBtn) {
-            reapplySubmitBtn.disabled = false;
-            reapplySubmitBtn.textContent = 'Resubmit Application';
-          }
-        },
+    reapplyWrap.querySelector('#yg-reapply-preview')?.addEventListener('click', () => {
+      openAgentPreviewModal({
+        upiId: reapplyWrap.querySelector('#yg-reapply-upi')?.value.trim() || '',
+        bio: 'Complete KYC and profile to attract travelers.',
+        startingPriceINR: 1500,
       });
-    }
+    });
     reapplyWrap.querySelector('#yg-reapply-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const errEl = reapplyWrap.querySelector('#yg-reapply-err');
+      const btn = reapplyWrap.querySelector('#yg-reapply-submit');
+      errEl.hidden = true;
+      btn.disabled = true;
       try {
         await agentFetch('/api/agent/reapply', {
           method: 'POST',
           body: JSON.stringify({
             agentDetails: {
+              phone: reapplyWrap.querySelector('#yg-reapply-phone').value.trim(),
               city: reapplyWrap.querySelector('#yg-reapply-city').value,
               category: reapplyWrap.querySelector('#yg-reapply-cat').value,
-              licenceNo: reapplyWrap.querySelector('#yg-reapply-licence').value.trim(),
+              aadhaarNumber: reapplyWrap.querySelector('#yg-reapply-aadhaar').value.replace(/\s+/g, ''),
+              drivingLicenseNo: reapplyWrap.querySelector('#yg-reapply-dl').value.trim(),
+              agencyLicenseNo: reapplyWrap.querySelector('#yg-reapply-agency').value.trim(),
+              upiId: reapplyWrap.querySelector('#yg-reapply-upi').value.trim(),
             },
           }),
         });
-        initAgent();
+        document.getElementById('yg-guard-msg').textContent = 'KYC documents submitted! Your application is now in the Admin review queue.';
+        btn.textContent = 'Submitted ✓';
       } catch (err) {
-        errEl.textContent = err?.message || 'Could not resubmit application.';
+        errEl.textContent = err?.message || 'Could not submit KYC application.';
         errEl.hidden = false;
+        btn.disabled = false;
       }
     });
   } else if (reapplyWrap) {
@@ -1608,6 +1623,14 @@ function closeMobileSidebar() {
 }
 
 async function initAgent() {
+  showGuardScreen({
+    badge: 'Locked',
+    title: 'Agent Portal Locked',
+    message: 'Agent sign-in and the Partner Portal are currently locked. Please check back soon.',
+    showSignIn: false,
+    showLogout: false,
+  });
+  return;
   try {
     const res = await fetch('/api/auth/me', { credentials: 'include' });
     const data = await res.json().catch(() => ({}));
@@ -1627,12 +1650,14 @@ async function initAgent() {
       return;
     }
     if (data.user.status === 'pending') {
+      agentState.user = data.user;
       showGuardScreen({
         badge: 'Verification Pending',
         title: 'Verification Pending',
-        message: 'Your Local Agent application is under admin review. Agent features unlock as soon as you are approved.',
+        message: 'Your Local Agent account is awaiting Admin approval. If you signed in with Google or need to update your documents, submit your compulsory KYC & Payout UPI ID below (you can also preview how YatraSathi works).',
         showSignIn: false,
         showLogout: true,
+        showReapply: true,
       });
       return;
     }

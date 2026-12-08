@@ -306,6 +306,9 @@ export async function handleRoleAuthRequest(request, env) {
   if (path === '/api/auth/google-intent' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const role = String(body.role || 'user').trim().toLowerCase();
+    if (role === 'agent') {
+      return jsonResponse({ ok: false, code: 'AGENT_PORTAL_LOCKED', message: 'Agent sign-in and portal are currently locked.' }, 403);
+    }
     const isHttps = new URL(request.url).protocol === 'https:';
     const intentVal = (role === 'agent' || role === 'admin') ? role : '';
     const maxAge = intentVal ? 300 : 0;
@@ -335,6 +338,9 @@ export async function handleRoleAuthRequest(request, env) {
       return jsonResponse({ ok: false, code: 'INVALID_ROLE', message: 'Role must be user or agent.' }, 400);
     }
     let sanitizedAgentDetails = null;
+    if (requestedRole === 'agent') {
+      return jsonResponse({ ok: false, code: 'AGENT_PORTAL_LOCKED', message: 'Agent sign-up and portal are currently locked.' }, 403);
+    }
     if (requestedRole === 'agent') {
       const settingRow = await env.DB.prepare(`SELECT value_json FROM platform_settings WHERE key = 'agent_signups_enabled'`).first().catch(() => null);
       if (settingRow && settingRow.value_json === 'false') {
@@ -401,6 +407,9 @@ export async function handleRoleAuthRequest(request, env) {
       .bind(userId, email, name, passwordHash, salt, requestedRole, status, nowIso)
       .run();
 
+    if (requestedRole === 'agent') {
+      return jsonResponse({ ok: false, code: 'AGENT_PORTAL_LOCKED', message: 'Agent sign-up and portal are currently locked.' }, 403);
+    }
     if (requestedRole === 'agent') {
       await env.DB.prepare(
         `INSERT INTO agent_applications (id, user_id, status, details_json, created_at, updated_at)
@@ -474,6 +483,9 @@ export async function handleRoleAuthRequest(request, env) {
       return jsonResponse({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' }, 401);
     }
 
+    if (loginAs === 'agent' || user.role === 'agent') {
+      return jsonResponse({ ok: false, code: 'AGENT_PORTAL_LOCKED', message: 'Agent sign-in and portal are currently locked.' }, 403);
+    }
     if (loginAs && loginAs !== user.role) {
       const label = loginAs === 'agent' ? 'an Agent' : loginAs === 'admin' ? 'an Admin' : 'a User';
       return jsonResponse({ ok: false, code: 'ROLE_MISMATCH', message: `This account isn't registered as ${label}.` }, 403);

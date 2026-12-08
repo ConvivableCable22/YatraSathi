@@ -398,7 +398,7 @@
     document.body.style.overflow = '';
   }
 
-  const COMING_SOON_SECTIONS = new Set(['expenses', 'achievements']);
+  const COMING_SOON_SECTIONS = new Set(['bookings', 'expenses', 'achievements']);
 
   function switchSection(sectionId) {
     if (sectionId === 'maps' || sectionId === 'maps-routes' || !document.getElementById(`section-${sectionId}`)) {
@@ -4633,7 +4633,12 @@
         btnDetailDelete.disabled = true;
         try {
           if (state.isAuthenticated) {
-            await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}`, { method: 'DELETE' });
+            try {
+              await apiFetch(`/api/workspace/trips/${encodeURIComponent(trip.id)}`, { method: 'DELETE' });
+            } catch (apiErr) {
+              // If the trip was only local/unsynced (404), still remove it from local state
+              if (apiErr?.status !== 404) throw apiErr;
+            }
           }
 
           state.trips = state.trips.filter(t => t.id !== trip.id);

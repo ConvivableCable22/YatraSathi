@@ -374,23 +374,41 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     }
   }
   const db = env.DB;
-  const userId = sessionUser.id;
+  let userId = sessionUser.id;
   const now = Date.now();
 
-  // Ensure role-auth users have a matching parent row in `user` for workspace foreign keys
+  // Resolve or create matching parent row in `user` for workspace foreign keys (handles role-auth users whose email already exists in Better Auth `user` with a different id)
   if (sessionUser.email) {
+    const existingByEmail = await db
+      .prepare(`SELECT id FROM user WHERE LOWER(email) = LOWER(?) LIMIT 1`)
+      .bind(sessionUser.email)
+      .first()
+      .catch(() => null);
+    if (existingByEmail?.id) {
+      userId = existingByEmail.id;
+    } else {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(userId, sessionUser.name || sessionUser.email, sessionUser.email, sessionUser.emailVerified ? 1 : 0, now, now)
+        .run()
+        .catch(() => {});
+    }
+  } else {
     await db
       .prepare(
         `INSERT OR IGNORE INTO user (id, name, email, emailVerified, createdAt, updatedAt)
-         VALUES (?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, 0, ?, ?)`
       )
-      .bind(userId, sessionUser.name || sessionUser.email, sessionUser.email, sessionUser.emailVerified ? 1 : 0, now, now)
+      .bind(userId, sessionUser.name || 'Traveler', `${userId}@local.yatrasathi`, now, now)
       .run()
       .catch(() => {});
   }
 
   if (path === '/api/workspace/bootstrap' && method === 'GET') {
-    return handleBootstrap(sessionUser, env);
+    return handleBootstrap({ ...sessionUser, id: userId }, env);
   }
 
   if (path === '/api/workspace/profile' && method === 'PUT') {
@@ -868,25 +886,30 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
 
     const estimatedPaise = generatedItems.reduce((sum, it) => sum + (it.estimatedCostPaise || 0), 0);
 
-    await db.batch([
-      db
-        .prepare(
-          `INSERT INTO trips (id, owner_id, name, destination, start_date, end_date, travelers, budget_paise, currency, theme, status, selected_places_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'INR', ?, 'upcoming', ?, ?, ?)`
-        )
-        .bind(tripId, userId, name, derivedDestination, startDate, endDate, travelers, budgetPaise, theme, JSON.stringify(selectedPlaces), now, now),
-      db
-        .prepare(`INSERT INTO trip_members (trip_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)`)
-        .bind(tripId, userId, now),
-      ...generatedItems.map(it =>
+    try {
+      await db.batch([
         db
           .prepare(
-            `INSERT INTO itinerary_items (id, trip_id, place_id, day_key, time_label, duration_label, title, location, notes, estimated_cost_paise, lat, lng, sort_order, created_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO trips (id, owner_id, name, destination, start_date, end_date, travelers, budget_paise, currency, theme, status, selected_places_json, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'INR', ?, 'upcoming', ?, ?, ?)`
           )
-          .bind(it.id, tripId, it.placeId, it.dayKey, it.timeLabel, it.durationLabel, it.title, it.location, it.notes, it.estimatedCostPaise, it.lat, it.lng, it.sortOrder, userId, now)
-      )
-    ]);
+          .bind(tripId, userId, name, derivedDestination, startDate, endDate, travelers, budgetPaise, theme, JSON.stringify(selectedPlaces), now, now),
+        db
+          .prepare(`INSERT INTO trip_members (trip_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)`)
+          .bind(tripId, userId, now),
+        ...generatedItems.map(it =>
+          db
+            .prepare(
+              `INSERT INTO itinerary_items (id, trip_id, place_id, day_key, time_label, duration_label, title, location, notes, estimated_cost_paise, lat, lng, sort_order, created_by, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(it.id, tripId, it.placeId, it.dayKey, it.timeLabel, it.durationLabel, it.title, it.location, it.notes, it.estimatedCostPaise, it.lat, it.lng, it.sortOrder, userId, now)
+        )
+      ]);
+    } catch (err) {
+      console.error('[TripCreate]', err?.message || err);
+      return jsonResponse({ ok: false, code: 'TRIP_CREATE_FAILED', message: err?.message || 'Could not create trip workspace.' }, 500);
+    }
 
     await recordActivity(db, userId, tripId, 'trip_created', `Created trip "${name}"`, now);
 
@@ -925,23 +948,31 @@ export async function handleWorkspaceRequest(request, env, sessionUser) {
     }
 
     try {
-      const delResults = await db.batch([
-        db.prepare(`DELETE FROM itinerary_items WHERE trip_id = ?`).bind(tripId),
-        db.prepare(`DELETE FROM expenses WHERE trip_id = ?`).bind(tripId),
-        db.prepare(`DELETE FROM booking_notes WHERE trip_id = ?`).bind(tripId),
-        db.prepare(`DELETE FROM trip_notes WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
-        db.prepare(`DELETE FROM activity_events WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
-        db.prepare(`UPDATE trip_reviews SET trip_id = NULL WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
-        db.prepare(`DELETE FROM bookings WHERE trip_id = ? AND user_id = ?`).bind(tripId, userId),
-        db.prepare(`DELETE FROM trip_members WHERE trip_id = ?`).bind(tripId),
-        db.prepare(`DELETE FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId)
-      ]);
-      const tripDel = delResults[delResults.length - 1];
+      const cleanupOps = [
+        `DELETE FROM itinerary_items WHERE trip_id = ?`,
+        `DELETE FROM expenses WHERE trip_id = ?`,
+        `DELETE FROM booking_notes WHERE trip_id = ?`,
+        `DELETE FROM trip_notes WHERE trip_id = ?`,
+        `DELETE FROM activity_events WHERE trip_id = ?`,
+        `DELETE FROM trip_share_links WHERE trip_id = ?`,
+        `UPDATE trip_reviews SET trip_id = NULL WHERE trip_id = ?`,
+        `UPDATE posts SET trip_id = NULL WHERE trip_id = ?`,
+        `DELETE FROM bookings WHERE trip_id = ? AND user_id = ?`,
+        `DELETE FROM trip_members WHERE trip_id = ?`,
+      ];
+      for (const sql of cleanupOps) {
+        const stmt = sql.includes('AND user_id = ?')
+          ? db.prepare(sql).bind(tripId, userId)
+          : db.prepare(sql).bind(tripId);
+        await stmt.run().catch(() => {});
+      }
+      const tripDel = await db.prepare(`DELETE FROM trips WHERE id = ? AND owner_id = ?`).bind(tripId, userId).run();
       if (!tripDel?.meta?.changes) {
         return jsonResponse({ ok: false, code: 'NOT_FOUND', message: 'Trip not found.' }, 404);
       }
-    } catch {
-      return jsonResponse({ ok: false, code: 'TRIP_DELETE_FAILED', message: 'Could not delete trip due to a database error.' }, 500);
+    } catch (err) {
+      console.error('[TripDelete]', err?.message || err);
+      return jsonResponse({ ok: false, code: 'TRIP_DELETE_FAILED', message: err?.message || 'Could not delete trip due to a database error.' }, 500);
     }
 
     return jsonResponse({ ok: true, deletedTripId: tripId });
